@@ -1,7 +1,7 @@
 /*
  * 手轮板。ESP32-S3 N16R8，2 寸 ST7789。
- * 屏幕引脚见 pins.h。急停已经接线，按下后随控制包发给 USB 板。
- * 编码器、波段开关、按键还没接时，屏幕显示开路状态。
+ * 屏幕引脚见 pins.h。轴选择、倍率和急停已经接线。
+ * 编码器、按键还没接时，屏幕上对应位置保持空档。
  *
  *   pio run -t upload
  *   pio device monitor
@@ -320,16 +320,47 @@ static const char *ctrl_axis_name = "OFF";
 static const char *ctrl_step_name = "0.001";
 static const char *ctrl_btn_name = "----";
 
+/* 换档时触点会先全部松开。这段时间保持上一档，避免 Mach3 被中间的空档打断。
+ * 新档连续读到三次才切换。 */
+static int hold_pos(int raw, int *held, int *seen, int *count)
+{
+    if (raw == 0) {
+        *seen = 0;
+        *count = 0;
+        return *held;
+    }
+    if (raw == *held) {
+        *seen = raw;
+        *count = 0;
+        return *held;
+    }
+    if (raw != *seen) {
+        *seen = raw;
+        *count = 1;
+        return *held;
+    }
+    *count += 1;
+    if (*count >= 3) {
+        *held = raw;
+        *count = 0;
+    }
+    return *held;
+}
+
 static void read_controls(void)
 {
-    int axis = switch_pos(PIN_SWA_1, PIN_SWA_2, PIN_SWA_3, PIN_SWA_4);
+    static int axis_held, axis_seen, axis_count;
+    static int step_held, step_seen, step_count;
+    int axis = hold_pos(switch_pos(PIN_SWA_1, PIN_SWA_2, PIN_SWA_3, PIN_SWA_4),
+                        &axis_held, &axis_seen, &axis_count);
     static const uint8_t axis_code[] = {0x06, 0x06, 0x11, 0x12, 0x13};
     static const char *axis_name[] = {"----", "OFF", "X", "Y", "Z"};
     ctrl_axis = axis_code[axis];
     ctrl_axis_name = axis_name[axis];
 
-    int step = switch_pos(PIN_SWB_1, PIN_SWB_2, PIN_SWB_3, PIN_SWB_4);
-    static const uint8_t step_code[] = {0x0E, 0x0D, 0x0E, 0x0F, 0x10};
+    int step = hold_pos(switch_pos(PIN_SWB_1, PIN_SWB_2, PIN_SWB_3, PIN_SWB_4),
+                        &step_held, &step_seen, &step_count);
+    static const uint8_t step_code[] = {0x0D, 0x0D, 0x0E, 0x0F, 0x10};
     static const char *step_name[] = {"----", "0.001", "0.01", "0.1", "1"};
     ctrl_step = step_code[step];
     ctrl_step_name = step_name[step];
