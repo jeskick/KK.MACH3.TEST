@@ -1,7 +1,7 @@
 /*
  * 手轮板。ESP32-S3 N16R8，2 寸 ST7789。
- * 屏幕引脚见 pins.h。编码器、波段开关、按键、急停还没接时，
- * 屏幕显示开路状态，坐标保持 0，并标明还没有和 USB 板通信。
+ * 屏幕引脚见 pins.h。急停已经接线，按下后随控制包发给 USB 板。
+ * 编码器、波段开关、按键还没接时，屏幕显示开路状态。
  *
  *   pio run -t upload
  *   pio device monitor
@@ -365,7 +365,9 @@ static void link_send_controls(void)
         return;
     }
     int16_t detents = (int16_t)(encoder / 4);
-    uint8_t pkt[9] = {
+    /* 常闭断开或按下为高，和屏幕上的 OPEN 是同一个状态。 */
+    uint8_t estop = gpio_get_level(PIN_ESTOP) != 0 ? 1 : 0;
+    uint8_t pkt[10] = {
         0xA5,
         0x5A,
         2,
@@ -375,6 +377,7 @@ static void link_send_controls(void)
         ctrl_btn,
         (uint8_t)detents,
         (uint8_t)(detents >> 8),
+        estop,
     };
     uint8_t mac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     esp_now_send(mac, pkt, sizeof(pkt));

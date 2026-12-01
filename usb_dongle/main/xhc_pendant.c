@@ -157,6 +157,7 @@ static volatile uint32_t wheel_last_ms;
 static uint8_t in_axis = AXIS_OFF;
 static uint8_t in_step = FEED_0_01;
 static uint8_t in_btn;
+static uint8_t in_estop;
 static int16_t wheel_last;
 static int32_t wheel_left;
 static bool wheel_seen;
@@ -194,10 +195,12 @@ static void link_recv(const esp_now_recv_info_t *info, const uint8_t *data, int 
         return;
     }
     int16_t wheel = (int16_t)(data[7] | (data[8] << 8));
+    uint8_t estop = (len >= 10 && data[9] != 0) ? 1 : 0;
     taskENTER_CRITICAL(&in_mux);
     in_axis = data[4];
     in_step = data[5];
     in_btn = data[6];
+    in_estop = estop;
     if (!wheel_seen) {
         wheel_last = wheel;
         wheel_seen = true;
@@ -410,11 +413,19 @@ static void send_pendant_report(void)
     uint8_t axis;
     uint8_t step;
     uint8_t btn;
+    uint8_t estop;
     int8_t delta = 0;
     taskENTER_CRITICAL(&in_mux);
     axis = in_axis;
     step = in_step;
     btn = in_btn;
+    estop = in_estop;
+    /* ShuttlePro 把按键 1 交给 Mach3 复位（OEM 1021），并且只在按键变化时触发一次。
+     * 急停按住期间一直送 1，松开后回到 0，不会再触发第二次，所以复位会保持。 */
+    if (estop) {
+        btn = 0x01;
+        wheel_left = 0;
+    }
     if (wheel_left > 127) {
         delta = 127;
     } else if (wheel_left < -127) {
