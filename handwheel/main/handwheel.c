@@ -85,6 +85,8 @@ static void lcd_flush(void)
     }
 }
 
+static void service_fast(void);
+
 static void lcd_fill(uint16_t color)
 {
     for (int i = 0; i < LCD_W; i++) {
@@ -92,6 +94,7 @@ static void lcd_fill(uint16_t color)
     }
     for (int y = 0; y < LCD_H; y++) {
         esp_lcd_panel_draw_bitmap(panel, 0, y, LCD_W, y + 1, line_buf);
+        service_fast();
     }
     lcd_flush();
 }
@@ -121,6 +124,7 @@ static void fill_rect(int x, int y, int w, int h, uint16_t color)
     lcd_flush();
     for (int row = 0; row < h; row++) {
         esp_lcd_panel_draw_bitmap(panel, x, y + row, x + w, y + row + 1, line_buf);
+        service_fast();
     }
     lcd_flush();
 }
@@ -397,6 +401,7 @@ static uint32_t last_ctrl_ms;
 static uint8_t sent_axis, sent_step, sent_btn, sent_estop;
 static int16_t sent_wheel;
 static bool ctrl_sent;
+static uint8_t estop_left;
 
 static void link_tx_done(const uint8_t *mac, esp_now_send_status_t status)
 {
@@ -416,8 +421,17 @@ static void link_send_controls(void)
     uint32_t now = now_ms();
     bool changed = !ctrl_sent || ctrl_axis != sent_axis || ctrl_step != sent_step ||
                    ctrl_btn != sent_btn || estop != sent_estop || detents != sent_wheel;
-    if (!changed && (uint32_t)(now - last_ctrl_ms) < 50) {
+    /* 急停刚按下时连发几包，避免空中丢掉这一下。平时没变化就停，只留 300 ms 心跳，
+     * 否则 Mach3 会把 USB 手轮当成断开并停掉点动。 */
+    if (changed && estop && estop != sent_estop) {
+        estop_left = 2;
+    }
+    bool repeat = estop_left > 0;
+    if (!changed && !repeat && (uint32_t)(now - last_ctrl_ms) < 300) {
         return;
+    }
+    if (repeat) {
+        estop_left--;
     }
     uint8_t pkt[10] = {
         0xA5,
@@ -528,6 +542,13 @@ static void status_bar(bool up)
     draw_band(0, 20, up ? "LINK OK" : "NO LINK", 7, 24, 16, fg, bg, true);
 }
 
+static void service_fast(void)
+{
+    poll_encoder();
+    read_controls();
+    link_send_controls();
+}
+
 static void fmt_coord(char *dst, size_t n, char axis, float v)
 {
     int len = snprintf(dst, n, "%c%+14.4f", axis, v);
@@ -549,16 +570,14 @@ void app_main(void)
     memset(prev, 0, sizeof(prev));
     int shown_link = -1;
     uint32_t ticks = 0;
+    uint32_t draw_ms = 0;
+    uint32_t log_ms = 0;
+    uint32_t reset_seen_ms = 0;
+    uint16_t prev_bg[11];
 
     while (1) {
-        poll_encoder();
-        read_controls();
-        link_send_controls();
+        service_fast();
         ticks++;
-        if ((ticks % 10) != 0) {
-            vTaskDelay(pdMS_TO_TICKS(20));
-            continue;
-        }
 
         link_pkt_t pkt;
         bool got = false;
@@ -573,6 +592,10 @@ void app_main(void)
             link_packets++;
             link_last_ms = now_ms();
             mach3_ok = pkt.has_coord != 0;
+            /* 显示包状态字节 bit6 是 Mach3 的复位灯 OEM 800，亮时屏幕上的 Reset 在闪。 */
+            if (mach3_ok && (pkt.flags & 0x40) != 0) {
+                reset_seen_ms = now_ms();
+            }
             if (mach3_ok) {
                 coord_x = pkt.x / 10000.0f;
                 coord_y = pkt.y / 10000.0f;
@@ -584,16 +607,27 @@ void app_main(void)
                 spindle = pkt.spindle;
             }
         }
-        bool link_up = link_packets > 0 && (now_ms() - link_last_ms) < 1000;
-
+        uint32_t now = now_ms();
+        bool link_up = link_packets > 0 && (now - link_last_ms) < 1000;
         bool estop = gpio_get_level(PIN_ESTOP) != 0;
-        bool blink_on = ((ticks / 10) % 2) == 0;
-        if (shown_link != (int)link_up) {
-            status_bar(link_up);
-            shown_link = (int)link_up;
-            memset(prev, 0, sizeof(prev));
+        bool mach3_reset = reset_seen_ms != 0 && (uint32_t)(now - reset_seen_ms) < 1200;
+        bool alarm = estop || mach3_reset;
+        bool blink_on = ((now / 250) % 2) == 0;
+        if ((ticks % 50) == 0) {
+            if (shown_link != (int)link_up) {
+                status_bar(link_up);
+                shown_link = (int)link_up;
+                memset(prev, 0, sizeof(prev));
+                memset(prev_bg, 0, sizeof(prev_bg));
+            }
+            rgb_show(link_up, mach3_ok && !mach3_reset, blink_on);
         }
-        rgb_show(link_up, mach3_ok, blink_on);
+
+        /* 坐标大约 12 Hz 刷新。急停和复位行跟着闪烁，不跟着坐标一起等。 */
+        bool draw_coords = (uint32_t)(now - draw_ms) >= 80;
+        if (draw_coords) {
+            draw_ms = now;
+        }
 
         char row[11][24];
         fmt_coord(row[0], sizeof(row[0]), 'X', coord_x);
@@ -606,14 +640,21 @@ void app_main(void)
         snprintf(row[7], sizeof(row[7]), "AXIS %s", ctrl_axis_name);
         snprintf(row[8], sizeof(row[8]), "STEP %s", ctrl_step_name);
         snprintf(row[9], sizeof(row[9]), "BTN %s", ctrl_btn_name);
-        snprintf(row[10], sizeof(row[10]), "ESTOP %s", estop ? "OPEN" : "OK");
+        snprintf(row[10], sizeof(row[10]), "%s", estop ? "ESTOP" : (mach3_reset ? "RESET" : "ESTOP OK"));
 
         const uint16_t color[11] = {
             0x07E0, 0xF800, 0x07E0, 0xF800, 0x07E0, 0xF800,
             0xFFFF,
             0x07FF, 0x07FF, ctrl_btn ? 0xFFE0 : 0xFFFF,
-            estop ? 0xF800 : 0x07E0,
+            alarm ? 0xFFFF : 0x07E0,
         };
+        uint16_t bg[11];
+        for (int i = 0; i < 11; i++) {
+            bg[i] = 0x0000;
+        }
+        if (alarm && blink_on) {
+            bg[10] = 0xF800;
+        }
         /* 20 + (28+18)*3 + 32*4 + 34 = 320. 工件绿、大字；机械红、小一号。 */
         static const int band_y[11] = {20, 48, 66, 94, 112, 140, 158, 190, 222, 254, 286};
         static const int band_h[11] = {28, 18, 28, 18, 28, 18, 32, 32, 32, 32, 34};
@@ -625,19 +666,25 @@ void app_main(void)
         };
         static uint16_t prev_fg[11];
         for (int i = 0; i < 11; i++) {
-            if (strcmp(prev[i], row[i]) != 0 || prev_fg[i] != color[i]) {
+            if (i < 7 && !draw_coords) {
+                continue;
+            }
+            if (strcmp(prev[i], row[i]) != 0 || prev_fg[i] != color[i] || prev_bg[i] != bg[i]) {
                 draw_band(band_y[i], band_h[i], row[i], band_cols[i], band_cw[i], band_ch[i],
-                          color[i], 0x0000, band_center[i]);
+                          color[i], bg[i], band_center[i]);
                 snprintf(prev[i], sizeof(prev[i]), "%s", row[i]);
                 prev_fg[i] = color[i];
+                prev_bg[i] = bg[i];
             }
         }
 
-        if ((ticks % 50) == 0) {
-            ESP_LOGI(TAG, "%s pkts %lu rssi %d mach3 %s  X %.4f Y %.4f Z %.4f",
+        if ((uint32_t)(now - log_ms) >= 1000) {
+            log_ms = now;
+            ESP_LOGI(TAG, "%s pkts %lu rssi %d mach3 %s reset %s  X %.4f Y %.4f Z %.4f",
                      link_up ? "LINK OK" : "NO LINK", (unsigned long)link_packets, link_rssi,
-                     mach3_ok ? "YES" : "NO", coord_x, coord_y, coord_z);
+                     mach3_ok ? "YES" : "NO", mach3_reset ? "FLASH" : "OFF",
+                     coord_x, coord_y, coord_z);
         }
-        vTaskDelay(pdMS_TO_TICKS(20));
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
 }

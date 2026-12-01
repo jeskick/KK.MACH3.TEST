@@ -105,7 +105,10 @@ static uint32_t reports_sent;
 static float last_x, last_y, last_z;
 static float last_mx, last_my, last_mz;
 static uint16_t last_feed, last_spindle;
+static uint8_t last_flags;
 static bool have_last;
+static bool coord_dirty;
+static bool flags_dirty;
 
 #define LINK_CHANNEL 6
 #define PIN_RGB 48
@@ -224,7 +227,7 @@ static void link_send(void)
         .type = 1,
         .seq = link_seq++,
         .has_coord = have_last ? 1 : 0,
-        .flags = 0,
+        .flags = last_flags,
         .x = (int32_t)(last_x * 10000.0f),
         .y = (int32_t)(last_y * 10000.0f),
         .z = (int32_t)(last_z * 10000.0f),
@@ -285,6 +288,8 @@ static float coordinate(const uint8_t *p)
 static void decode_frame(const uint8_t *p)
 {
     host_seed = p[2];
+    /* bit6 是 Mach3 复位灯（OEM LED 800）。亮的时候屏幕上的 Reset 在闪。 */
+    uint8_t flags = p[3];
     float x = coordinate(p + 4);
     float y = coordinate(p + 8);
     float z = coordinate(p + 12);
@@ -295,13 +300,18 @@ static void decode_frame(const uint8_t *p)
     float mz = coordinate(p + 28);
     frame_count++;
 
+    if (flags != last_flags) {
+        flags_dirty = true;
+    }
     bool changed = !have_last || x != last_x || y != last_y || z != last_z ||
                    mx != last_mx || my != last_my || mz != last_mz ||
                    feed != last_feed || spindle != last_spindle;
-    if (!changed && (frame_count % 20) != 0) {
+    have_last = true;
+    last_flags = flags;
+    if (!changed) {
         return;
     }
-    have_last = true;
+    coord_dirty = true;
     last_x = x;
     last_y = y;
     last_z = z;
@@ -311,8 +321,10 @@ static void decode_frame(const uint8_t *p)
     last_feed = feed;
     last_spindle = spindle;
 
-    ESP_LOGI(TAG, "工件 X %8.4f Y %8.4f Z %8.4f  机械 X %8.4f Y %8.4f Z %8.4f  F %u S %u",
-             x, y, z, mx, my, mz, feed, spindle);
+    if ((frame_count % 20) == 0) {
+        ESP_LOGI(TAG, "工件 X %8.4f Y %8.4f Z %8.4f  机械 X %8.4f Y %8.4f Z %8.4f  F %u S %u flags %02X",
+                 x, y, z, mx, my, mz, feed, spindle, flags);
+    }
 }
 
 static void consume_host_bytes(const uint8_t *data, uint16_t len)
@@ -405,10 +417,10 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
     consume_host_bytes(buffer, bufsize);
 }
 
-static void send_pendant_report(void)
+static bool send_pendant_report(void)
 {
     if (!tud_mounted() || !tud_hid_ready()) {
-        return;
+        return false;
     }
     uint8_t axis;
     uint8_t step;
@@ -448,9 +460,14 @@ static void send_pendant_report(void)
         (uint8_t)delta,
         crc,
     };
-    if (tud_hid_report(REPORT_IN, packet, sizeof(packet))) {
-        reports_sent++;
+    if (!tud_hid_report(REPORT_IN, packet, sizeof(packet))) {
+        taskENTER_CRITICAL(&in_mux);
+        wheel_left += delta;
+        taskEXIT_CRITICAL(&in_mux);
+        return false;
     }
+    reports_sent++;
+    return true;
 }
 
 void app_main(void)
@@ -475,19 +492,57 @@ void app_main(void)
 
     TickType_t last_wait_log = xTaskGetTickCount();
     uint32_t loops = 0;
+    uint32_t hid_ms = 0;
+    uint32_t disp_ms = 0;
+    uint8_t hid_axis = 0xFF;
+    uint8_t hid_step = 0xFF;
+    uint8_t hid_btn = 0xFF;
+    uint8_t hid_estop = 0xFF;
 
     while (1) {
-        send_pendant_report();
-        loops++;
-        if ((loops % 10) == 0) {
-            link_send();
-            bool wheel_up = wheel_packets > 0 && (now_ms() - wheel_last_ms) < 1000;
-            rgb_show(wheel_up, have_last, ((loops / 10) % 2) == 0);
+        uint32_t now = now_ms();
+        uint8_t axis;
+        uint8_t step;
+        uint8_t btn;
+        uint8_t estop;
+        int32_t pending;
+        taskENTER_CRITICAL(&in_mux);
+        axis = in_axis;
+        step = in_step;
+        btn = in_btn;
+        estop = in_estop;
+        pending = wheel_left;
+        taskEXIT_CRITICAL(&in_mux);
+        uint8_t eff_btn = estop ? 0x01 : btn;
+        /* 有变化或拨轮还没发完就马上送。空闲只留 300 ms 心跳，Mach3 才不会把设备当成断开。 */
+        bool hid_due = axis != hid_axis || step != hid_step || eff_btn != hid_btn || estop != hid_estop ||
+                       pending != 0 || (uint32_t)(now - hid_ms) >= 300;
+        if (hid_due && send_pendant_report()) {
+            hid_axis = axis;
+            hid_step = step;
+            hid_btn = eff_btn;
+            hid_estop = estop;
+            hid_ms = now;
         }
+
+        bool disp_due = flags_dirty || (coord_dirty && (uint32_t)(now - disp_ms) >= 80) ||
+                        (have_last && (uint32_t)(now - disp_ms) >= 400);
+        if (disp_due) {
+            link_send();
+            flags_dirty = false;
+            coord_dirty = false;
+            disp_ms = now;
+        }
+
+        loops++;
         if ((loops % 50) == 0) {
             bool wheel_up = wheel_packets > 0 && (now_ms() - wheel_last_ms) < 1000;
-            ESP_LOGI(TAG, "%s pkts %lu", wheel_up ? "WHEEL LINK OK" : "WHEEL NO LINK",
-                     (unsigned long)wheel_packets);
+            rgb_show(wheel_up, have_last, ((loops / 25) % 2) == 0);
+        }
+        if ((loops % 500) == 0) {
+            bool wheel_up = wheel_packets > 0 && (now_ms() - wheel_last_ms) < 1000;
+            ESP_LOGI(TAG, "%s pkts %lu hid %lu", wheel_up ? "WHEEL LINK OK" : "WHEEL NO LINK",
+                     (unsigned long)wheel_packets, (unsigned long)reports_sent);
         }
 
         if (frame_count == 0 && (xTaskGetTickCount() - last_wait_log) > pdMS_TO_TICKS(2000)) {
@@ -495,6 +550,6 @@ void app_main(void)
             ESP_LOGI(TAG, "仍未收到显示数据。已发送 %lu 帧。确认 XHC 插件已启用并重启过 Mach3",
                      (unsigned long)reports_sent);
         }
-        vTaskDelay(pdMS_TO_TICKS(20));
+        vTaskDelay(pdMS_TO_TICKS(2));
     }
 }
