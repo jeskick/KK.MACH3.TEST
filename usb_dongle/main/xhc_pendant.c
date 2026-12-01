@@ -436,6 +436,9 @@ static void send_pendant_report(void)
     wheel_left -= delta;
     taskEXIT_CRITICAL(&in_mux);
     uint8_t random_byte = (uint8_t)(esp_random() & 0xFF);
+    /* ShuttlePro 用当天日期（显示包第 3 字节）和按键算校验，对不上就整包丢掉。 */
+    uint8_t inv = (uint8_t)~random_byte;
+    uint8_t crc = (uint8_t)((inv + btn) ^ (host_seed | inv));
     uint8_t packet[7] = {
         random_byte,
         btn,
@@ -443,7 +446,7 @@ static void send_pendant_report(void)
         step,
         axis,
         (uint8_t)delta,
-        (uint8_t)(random_byte & host_seed),
+        crc,
     };
     if (tud_hid_report(REPORT_IN, packet, sizeof(packet))) {
         reports_sent++;
