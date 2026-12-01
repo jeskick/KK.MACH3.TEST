@@ -390,14 +390,33 @@ static void read_controls(void)
     }
 }
 
+static volatile uint8_t tx_busy;
+static uint32_t last_ctrl_ms;
+static uint8_t sent_axis, sent_step, sent_btn, sent_estop;
+static int16_t sent_wheel;
+static bool ctrl_sent;
+
+static void link_tx_done(const uint8_t *mac, esp_now_send_status_t status)
+{
+    (void)mac;
+    (void)status;
+    tx_busy = 0;
+}
+
 static void link_send_controls(void)
 {
-    if (!link_ready) {
+    if (!link_ready || tx_busy) {
         return;
     }
     int16_t detents = (int16_t)(encoder / 4);
     /* 常闭断开或按下为高，和屏幕上的 OPEN 是同一个状态。 */
     uint8_t estop = gpio_get_level(PIN_ESTOP) != 0 ? 1 : 0;
+    uint32_t now = now_ms();
+    bool changed = !ctrl_sent || ctrl_axis != sent_axis || ctrl_step != sent_step ||
+                   ctrl_btn != sent_btn || estop != sent_estop || detents != sent_wheel;
+    if (!changed && (uint32_t)(now - last_ctrl_ms) < 50) {
+        return;
+    }
     uint8_t pkt[10] = {
         0xA5,
         0x5A,
@@ -411,7 +430,18 @@ static void link_send_controls(void)
         estop,
     };
     uint8_t mac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    esp_now_send(mac, pkt, sizeof(pkt));
+    tx_busy = 1;
+    if (esp_now_send(mac, pkt, sizeof(pkt)) != ESP_OK) {
+        tx_busy = 0;
+        return;
+    }
+    last_ctrl_ms = now;
+    sent_axis = ctrl_axis;
+    sent_step = ctrl_step;
+    sent_btn = ctrl_btn;
+    sent_estop = estop;
+    sent_wheel = detents;
+    ctrl_sent = true;
 }
 
 static void link_start(void)
@@ -437,6 +467,7 @@ static void link_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
     ESP_ERROR_CHECK(esp_now_init());
     ESP_ERROR_CHECK(esp_now_register_recv_cb(link_recv));
+    ESP_ERROR_CHECK(esp_now_register_send_cb(link_tx_done));
     esp_now_peer_info_t peer = {0};
     memset(peer.peer_addr, 0xFF, 6);
     peer.channel = LINK_CHANNEL;
