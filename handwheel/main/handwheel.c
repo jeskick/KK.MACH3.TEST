@@ -317,7 +317,7 @@ static uint8_t ctrl_axis = 0x06;
 static uint8_t ctrl_step = 0x0D;
 static uint8_t ctrl_btn;
 static const char *ctrl_axis_name = "OFF";
-static const char *ctrl_step_name = "0.001";
+static const char *ctrl_step_name = "x1";
 static const char *ctrl_btn_name = "----";
 
 /* 换档时触点会先全部松开。这段时间保持上一档，避免 Mach3 被中间的空档打断。
@@ -360,8 +360,10 @@ static void read_controls(void)
 
     int step = hold_pos(switch_pos(PIN_SWB_1, PIN_SWB_2, PIN_SWB_3, PIN_SWB_4),
                         &step_held, &step_seen, &step_count);
+    /* Mach3 只认这四档，单位是每格毫米：x1=0.001 对刀，x10=0.01 正常，
+     * x100=0.1 快速，x1000=1 快移。100 格转一圈，快移一圈约 100 mm。 */
     static const uint8_t step_code[] = {0x0D, 0x0D, 0x0E, 0x0F, 0x10};
-    static const char *step_name[] = {"----", "0.001", "0.01", "0.1", "1"};
+    static const char *step_name[] = {"----", "x1", "x10", "x100", "x1000"};
     ctrl_step = step_code[step];
     ctrl_step_name = step_name[step];
 
