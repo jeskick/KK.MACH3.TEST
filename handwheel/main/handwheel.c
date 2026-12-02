@@ -269,10 +269,24 @@ static void poll_encoder(void)
     enc_prev = now;
 }
 
+/* 满 4 个计数才算一格，并从这个位置重新算。
+ * 停在格上时触点会来回抖一两下，不够新的一格就不再发给 Mach3，
+ * 否则插件会一直按住点动，直到反向转一下才停。 */
+static int32_t enc_mark;
+
+static int16_t wheel_detents(void)
+{
+    int32_t moved = encoder - enc_mark;
+    if (moved >= 4 || moved <= -4) {
+        int32_t steps = moved / 4;
+        enc_mark += steps * 4;
+    }
+    return (int16_t)(enc_mark / 4);
+}
+
 static void inputs_start(void)
 {
     const int pins[] = {
-        PIN_ENC_A, PIN_ENC_B,
         PIN_SWA_1, PIN_SWA_2, PIN_SWA_3, PIN_SWA_4,
         PIN_SWB_1, PIN_SWB_2, PIN_SWB_3, PIN_SWB_4,
         PIN_KEY1, PIN_KEY2, PIN_KEY3, PIN_KEY4, PIN_KEY5, PIN_KEY6, PIN_KEY7, PIN_KEY8,
@@ -290,6 +304,15 @@ static void inputs_start(void)
         .intr_type = GPIO_INTR_DISABLE,
     };
     ESP_ERROR_CHECK(gpio_config(&in));
+    /* A/B 已经有外部分压，内部上拉会把低电平抬到门槛附近，停住时自己跳。 */
+    gpio_config_t enc = {
+        .pin_bit_mask = (1ULL << PIN_ENC_A) | (1ULL << PIN_ENC_B),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&enc));
     enc_prev = (uint8_t)((gpio_get_level(PIN_ENC_A) << 1) | gpio_get_level(PIN_ENC_B));
 }
 
@@ -440,7 +463,7 @@ static void link_send_controls(void)
     if (!link_ready || tx_busy) {
         return;
     }
-    int16_t detents = (int16_t)(encoder / 4);
+    int16_t detents = wheel_detents();
     /* 常闭断开或按下为高，和屏幕上的 OPEN 是同一个状态。 */
     uint8_t estop = gpio_get_level(PIN_ESTOP) != 0 ? 1 : 0;
     uint32_t now = now_ms();
