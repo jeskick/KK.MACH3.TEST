@@ -385,15 +385,39 @@ static void read_controls(void)
         {PIN_KEY7, 0x07, "SPD-"},
         {PIN_KEY8, 0x08, "HOME"},
     };
-    ctrl_btn = 0;
-    ctrl_btn_name = "----";
+    uint8_t raw = 0;
+    const char *raw_name = "----";
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         if (gpio_get_level(keys[i].pin) == 0) {
-            ctrl_btn = keys[i].code;
-            ctrl_btn_name = keys[i].name;
+            raw = keys[i].code;
+            raw_name = keys[i].name;
             break;
         }
     }
+    /* 触点会抖动。新状态连续稳定 20 ms 才采纳，按下后再保持至少 50 ms，
+     * 避免按下和松开挤在同一包里，Mach3 根本看不到这一下。 */
+    static uint8_t stable;
+    static const char *stable_name = "----";
+    static uint8_t pending = 0xFF;
+    static uint32_t pending_ms;
+    static uint32_t down_ms;
+    uint32_t now = now_ms();
+    if (raw != pending) {
+        pending = raw;
+        pending_ms = now;
+    }
+    if (raw != stable && (uint32_t)(now - pending_ms) >= 20) {
+        bool release_too_soon = stable != 0 && raw == 0 && (uint32_t)(now - down_ms) < 50;
+        if (!release_too_soon) {
+            stable = raw;
+            stable_name = raw == 0 ? "----" : raw_name;
+            if (stable != 0) {
+                down_ms = now;
+            }
+        }
+    }
+    ctrl_btn = stable;
+    ctrl_btn_name = stable_name;
 }
 
 static volatile uint8_t tx_busy;
@@ -402,6 +426,7 @@ static uint8_t sent_axis, sent_step, sent_btn, sent_estop;
 static int16_t sent_wheel;
 static bool ctrl_sent;
 static uint8_t estop_left;
+static uint8_t btn_left;
 
 static void link_tx_done(const uint8_t *mac, esp_now_send_status_t status)
 {
@@ -426,12 +451,18 @@ static void link_send_controls(void)
     if (changed && estop && estop != sent_estop) {
         estop_left = 2;
     }
-    bool repeat = estop_left > 0;
+    if (changed && ctrl_btn != 0 && ctrl_btn != sent_btn) {
+        btn_left = 2;
+    }
+    bool repeat = estop_left > 0 || btn_left > 0;
     if (!changed && !repeat && (uint32_t)(now - last_ctrl_ms) < 300) {
         return;
     }
-    if (repeat) {
+    if (estop_left > 0) {
         estop_left--;
+    }
+    if (btn_left > 0) {
+        btn_left--;
     }
     uint8_t pkt[10] = {
         0xA5,
