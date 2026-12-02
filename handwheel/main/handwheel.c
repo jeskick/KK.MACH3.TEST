@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "driver/gpio.h"
+#include "driver/i2c_master.h"
 #include "driver/rmt_encoder.h"
 #include "driver/rmt_tx.h"
 #include "driver/spi_master.h"
@@ -596,10 +597,170 @@ static void status_bar(bool up)
     draw_band(0, 20, up ? "LINK OK" : "NO LINK", 7, 24, 16, fg, bg, true);
 }
 
+/* PCF8574：地址脚接 GND 是 0x20，成品模块也常见 8574A 的 0x38。按下为低。 */
+#define NAV_UP    0x01
+#define NAV_DOWN  0x02
+#define NAV_LEFT  0x04
+#define NAV_RIGHT 0x08
+#define NAV_OK    0x10
+
+static const struct {
+    uint8_t code;
+    const char *name;
+} nav_menu[] = {
+    {0x0B, "SPINDLE"},
+    {0x0D, "PROBE Z"},
+    {0x0A, "WORK 0"},
+    {0x08, "HOME"},
+    {0x00, "CENTER"},
+};
+
+static bool menu_open;
+static int menu_i;
+static i2c_master_bus_handle_t i2c_bus;
+static i2c_master_dev_handle_t pcf_dev;
+static bool pcf_ok;
+static uint8_t pulse_code;
+static const char *pulse_name = "----";
+static uint32_t pulse_until;
+
+static bool pcf_attach(uint8_t addr)
+{
+    i2c_device_config_t dev = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = addr,
+        .scl_speed_hz = 100000,
+    };
+    if (i2c_master_bus_add_device(i2c_bus, &dev, &pcf_dev) != ESP_OK) {
+        return false;
+    }
+    uint8_t ones = 0xFF;
+    if (i2c_master_transmit(pcf_dev, &ones, 1, 20) != ESP_OK) {
+        i2c_master_bus_rm_device(pcf_dev);
+        pcf_dev = NULL;
+        return false;
+    }
+    pcf_ok = true;
+    ESP_LOGI(TAG, "PCF8574 at 0x%02X", addr);
+    return true;
+}
+
+static void pcf_start(void)
+{
+    i2c_master_bus_config_t bus = {
+        .i2c_port = I2C_NUM_0,
+        .sda_io_num = PIN_I2C_SDA,
+        .scl_io_num = PIN_I2C_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    if (i2c_new_master_bus(&bus, &i2c_bus) != ESP_OK) {
+        ESP_LOGW(TAG, "I2C bus not started");
+        return;
+    }
+}
+
+static void pcf_try(void)
+{
+    if (i2c_bus == NULL || pcf_ok) {
+        return;
+    }
+    static const uint8_t addrs[] = {
+        0x20, 0x38, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
+        0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F,
+    };
+    for (size_t i = 0; i < sizeof(addrs); i++) {
+        if (i2c_master_probe(i2c_bus, addrs[i], 20) == ESP_OK && pcf_attach(addrs[i])) {
+            return;
+        }
+    }
+}
+
+static void poll_nav(void)
+{
+    static uint32_t poll_ms;
+    static uint32_t try_ms;
+    static uint8_t stable = 0xFF;
+    static uint8_t pending = 0xFF;
+    static uint32_t pending_ms;
+    static uint32_t ok_ms;
+    static bool ok_long;
+    uint32_t now = now_ms();
+
+    if (pulse_code != 0 && (int32_t)(pulse_until - now) <= 0) {
+        pulse_code = 0;
+    }
+    if (ctrl_btn == 0 && pulse_code != 0) {
+        ctrl_btn = pulse_code;
+        ctrl_btn_name = pulse_name;
+    }
+
+    if (!pcf_ok) {
+        if ((uint32_t)(now - try_ms) < 1000) {
+            return;
+        }
+        try_ms = now;
+        pcf_try();
+        return;
+    }
+    if ((uint32_t)(now - poll_ms) < 10) {
+        return;
+    }
+    poll_ms = now;
+
+    uint8_t ones = 0xFF;
+    uint8_t raw = 0xFF;
+    if (i2c_master_transmit(pcf_dev, &ones, 1, 10) != ESP_OK ||
+        i2c_master_receive(pcf_dev, &raw, 1, 10) != ESP_OK) {
+        return;
+    }
+    raw |= 0xE0;
+    if (raw != pending) {
+        pending = raw;
+        pending_ms = now;
+    }
+    if (raw == stable || (uint32_t)(now - pending_ms) < 20) {
+        if ((stable & NAV_OK) == 0 && !ok_long && (uint32_t)(now - ok_ms) >= 600) {
+            menu_open = !menu_open;
+            ok_long = true;
+        }
+        return;
+    }
+
+    uint8_t was_down = (uint8_t)(~stable);
+    uint8_t now_down = (uint8_t)(~raw);
+    uint8_t just = (uint8_t)(now_down & ~was_down);
+    stable = raw;
+
+    if (menu_open && (now_down & NAV_OK) == 0) {
+        int n = (int)(sizeof(nav_menu) / sizeof(nav_menu[0]));
+        if (just & (NAV_UP | NAV_LEFT)) {
+            menu_i = (menu_i + n - 1) % n;
+        } else if (just & (NAV_DOWN | NAV_RIGHT)) {
+            menu_i = (menu_i + 1) % n;
+        }
+    }
+    if (just & NAV_OK) {
+        ok_ms = now;
+        ok_long = false;
+    }
+    if ((was_down & NAV_OK) != 0 && (now_down & NAV_OK) == 0 && !ok_long) {
+        if (menu_open && nav_menu[menu_i].code != 0 && ctrl_btn == 0) {
+            pulse_code = nav_menu[menu_i].code;
+            pulse_name = nav_menu[menu_i].name;
+            pulse_until = now + 80;
+            ctrl_btn = pulse_code;
+            ctrl_btn_name = pulse_name;
+        }
+    }
+}
+
 static void service_fast(void)
 {
     poll_encoder();
     read_controls();
+    poll_nav();
     link_send_controls();
 }
 
@@ -615,6 +776,7 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "手轮板启动，点亮背光并初始化 ST7789");
     inputs_start();
+    pcf_start();
     lcd_start();
     rgb_start();
     link_start();
@@ -691,15 +853,31 @@ void app_main(void)
         fmt_coord(row[4], sizeof(row[4]), 'Z', coord_z);
         fmt_coord(row[5], sizeof(row[5]), 'Z', coord_mz);
         snprintf(row[6], sizeof(row[6]), "F%6d S%6d", feed, spindle);
-        snprintf(row[7], sizeof(row[7]), "AXIS %s", ctrl_axis_name);
-        snprintf(row[8], sizeof(row[8]), "STEP %s", ctrl_step_name);
-        snprintf(row[9], sizeof(row[9]), "BTN %s", ctrl_btn_name);
+        if (menu_open) {
+            int menu_n = (int)(sizeof(nav_menu) / sizeof(nav_menu[0]));
+            snprintf(row[7], sizeof(row[7]), "MENU %d/%d", menu_i + 1, menu_n);
+            snprintf(row[8], sizeof(row[8]), "%s", nav_menu[menu_i].name);
+            if (ctrl_btn != 0 && ctrl_btn != nav_menu[menu_i].code) {
+                snprintf(row[9], sizeof(row[9]), "BTN %s", ctrl_btn_name);
+            } else if (ctrl_btn != 0 && ctrl_btn == nav_menu[menu_i].code) {
+                snprintf(row[9], sizeof(row[9]), "SENT");
+            } else if (nav_menu[menu_i].code == 0) {
+                snprintf(row[9], sizeof(row[9]), "NO MACRO");
+            } else {
+                snprintf(row[9], sizeof(row[9]), "OK RUN");
+            }
+        } else {
+            snprintf(row[7], sizeof(row[7]), "AXIS %s", ctrl_axis_name);
+            snprintf(row[8], sizeof(row[8]), "STEP %s", ctrl_step_name);
+            snprintf(row[9], sizeof(row[9]), "BTN %s", ctrl_btn_name);
+        }
         snprintf(row[10], sizeof(row[10]), "%s", estop ? "ESTOP" : (mach3_reset ? "RESET" : "ESTOP OK"));
 
         const uint16_t color[11] = {
             0x07E0, 0xF800, 0x07E0, 0xF800, 0x07E0, 0xF800,
             0xFFFF,
-            0x07FF, 0x07FF, ctrl_btn ? 0xFFE0 : 0xFFFF,
+            menu_open ? 0xFFE0 : 0x07FF, menu_open ? 0xFFE0 : 0x07FF,
+            ctrl_btn ? 0xFFE0 : 0xFFFF,
             alarm ? 0xFFFF : 0x07E0,
         };
         uint16_t bg[11];

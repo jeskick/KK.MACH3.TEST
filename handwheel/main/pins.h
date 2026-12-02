@@ -46,4 +46,6 @@
 #define PIN_RGB 48
 
 /* GPIO46 是启动配置脚。按键 8 不要在上电时按住。 */
-/* 五向键走 I2C 扩展：SDA=GPIO19，SCL=GPIO20。下载口仍是 UART0 TX=43 / RX=44。 */
+/* 五向键走 PCF8574。SDA=GPIO19，SCL=GPIO20。地址脚接 GND 时是 0x20。下载口仍是 UART0 TX=43 / RX=44。 */
+#define PIN_I2C_SDA 19
+#define PIN_I2C_SCL 20
