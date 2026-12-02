@@ -70,9 +70,9 @@ static volatile bool link_rx_new;
 static float coord_x, coord_y, coord_z;
 static float coord_mx, coord_my, coord_mz;
 static int feed, spindle;
-static int32_t encoder;
-static uint8_t enc_prev;
-static const int8_t enc_table[16] = {
+static volatile int32_t encoder;
+static volatile uint8_t enc_prev;
+static const DRAM_ATTR int8_t enc_table[16] = {
     0, -1, 1, 0,
     1, 0, 0, -1,
     -1, 0, 0, 1,
@@ -263,8 +263,9 @@ static int switch_pos(int p1, int p2, int p3, int p4)
     return 0;
 }
 
-static void poll_encoder(void)
+static void IRAM_ATTR enc_isr(void *arg)
 {
+    (void)arg;
     uint8_t now = (uint8_t)((gpio_get_level(PIN_ENC_A) << 1) | gpio_get_level(PIN_ENC_B));
     encoder += enc_table[(enc_prev << 2) | now];
     enc_prev = now;
@@ -311,10 +312,14 @@ static void inputs_start(void)
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_DISABLE,
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
+        .intr_type = GPIO_INTR_ANYEDGE,
     };
     ESP_ERROR_CHECK(gpio_config(&enc));
     enc_prev = (uint8_t)((gpio_get_level(PIN_ENC_A) << 1) | gpio_get_level(PIN_ENC_B));
+    /* 画屏幕和读菜单时主循环会停一下。拨轮用中断计数，快转才不会丢格。 */
+    ESP_ERROR_CHECK(gpio_install_isr_service(ESP_INTR_FLAG_IRAM));
+    ESP_ERROR_CHECK(gpio_isr_handler_add(PIN_ENC_A, enc_isr, NULL));
+    ESP_ERROR_CHECK(gpio_isr_handler_add(PIN_ENC_B, enc_isr, NULL));
 }
 
 static uint32_t now_ms(void)
@@ -446,16 +451,26 @@ static void read_controls(void)
 
 static volatile uint8_t tx_busy;
 static uint32_t last_ctrl_ms;
-static uint8_t sent_axis, sent_step, sent_btn, sent_estop;
-static int16_t sent_wheel;
-static bool ctrl_sent;
+static volatile uint8_t sent_axis, sent_step, sent_btn, sent_estop;
+static volatile int16_t sent_wheel;
+static volatile bool ctrl_sent;
 static uint8_t estop_left;
 static uint8_t btn_left;
+
+static volatile uint8_t tx_axis, tx_step, tx_btn, tx_estop;
+static volatile int16_t tx_wheel;
 
 static void link_tx_done(const uint8_t *mac, esp_now_send_status_t status)
 {
     (void)mac;
-    (void)status;
+    if (status == ESP_NOW_SEND_SUCCESS) {
+        sent_axis = tx_axis;
+        sent_step = tx_step;
+        sent_btn = tx_btn;
+        sent_estop = tx_estop;
+        sent_wheel = tx_wheel;
+        ctrl_sent = true;
+    }
     tx_busy = 0;
 }
 
@@ -501,18 +516,18 @@ static void link_send_controls(void)
         estop,
     };
     uint8_t mac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    tx_axis = ctrl_axis;
+    tx_step = ctrl_step;
+    tx_btn = ctrl_btn;
+    tx_estop = estop;
+    tx_wheel = detents;
     tx_busy = 1;
     if (esp_now_send(mac, pkt, sizeof(pkt)) != ESP_OK) {
         tx_busy = 0;
         return;
     }
+    /* 电台没把这一包发出去就不记成已发送，下一圈再发。 */
     last_ctrl_ms = now;
-    sent_axis = ctrl_axis;
-    sent_step = ctrl_step;
-    sent_btn = ctrl_btn;
-    sent_estop = estop;
-    sent_wheel = detents;
-    ctrl_sent = true;
 }
 
 static void link_start(void)
@@ -575,7 +590,10 @@ static void rgb_set(uint8_t r, uint8_t g, uint8_t b)
 {
     uint8_t grb[3] = {g, r, b};
     rmt_transmit_config_t tx = {0};
-    rmt_tx_wait_all_done(rgb_chan, pdMS_TO_TICKS(20));
+    /* 上一帧还没发完就跳过，避免状态灯把急停和拨轮挡住。 */
+    if (rmt_tx_wait_all_done(rgb_chan, 0) != ESP_OK) {
+        return;
+    }
     rmt_transmit(rgb_chan, rgb_enc, grb, sizeof(grb), &tx);
 }
 
@@ -635,7 +653,7 @@ static bool pcf_attach(uint8_t addr)
         return false;
     }
     uint8_t ones = 0xFF;
-    if (i2c_master_transmit(pcf_dev, &ones, 1, 20) != ESP_OK) {
+    if (i2c_master_transmit(pcf_dev, &ones, 1, 5) != ESP_OK) {
         i2c_master_bus_rm_device(pcf_dev);
         pcf_dev = NULL;
         return false;
@@ -663,17 +681,16 @@ static void pcf_start(void)
 
 static void pcf_try(void)
 {
+    /* 模块还没接上时，一次只探一个地址。16 个地址各等 20 ms 会把急停和拨轮卡住。 */
+    static const uint8_t addrs[] = {0x20, 0x38};
+    static uint8_t which;
     if (i2c_bus == NULL || pcf_ok) {
         return;
     }
-    static const uint8_t addrs[] = {
-        0x20, 0x38, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
-        0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F,
-    };
-    for (size_t i = 0; i < sizeof(addrs); i++) {
-        if (i2c_master_probe(i2c_bus, addrs[i], 20) == ESP_OK && pcf_attach(addrs[i])) {
-            return;
-        }
+    uint8_t addr = addrs[which];
+    which ^= 1;
+    if (i2c_master_probe(i2c_bus, addr, 5) == ESP_OK) {
+        pcf_attach(addr);
     }
 }
 
@@ -711,10 +728,21 @@ static void poll_nav(void)
 
     uint8_t ones = 0xFF;
     uint8_t raw = 0xFF;
-    if (i2c_master_transmit(pcf_dev, &ones, 1, 10) != ESP_OK ||
-        i2c_master_receive(pcf_dev, &raw, 1, 10) != ESP_OK) {
+    static uint8_t fail;
+    if (i2c_master_transmit(pcf_dev, &ones, 1, 5) != ESP_OK ||
+        i2c_master_receive(pcf_dev, &raw, 1, 5) != ESP_OK) {
+        /* 连续失败就丢掉这颗芯片，下次重新探测。不能把 OK 按住的状态留在菜单里。 */
+        if (++fail >= 5) {
+            fail = 0;
+            pcf_ok = false;
+            stable = 0xFF;
+            pending = 0xFF;
+            i2c_master_bus_rm_device(pcf_dev);
+            pcf_dev = NULL;
+        }
         return;
     }
+    fail = 0;
     raw |= 0xE0;
     if (raw != pending) {
         pending = raw;
@@ -758,7 +786,6 @@ static void poll_nav(void)
 
 static void service_fast(void)
 {
-    poll_encoder();
     read_controls();
     poll_nav();
     link_send_controls();

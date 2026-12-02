@@ -99,16 +99,17 @@ static const char *hid_string_descriptor[] = {
 
 static uint8_t frame[64];
 static uint8_t frame_len;
-static uint8_t host_seed;
+/* 这些由 USB 回调写入、主循环读出，必须 volatile，否则编译器会一直用旧值。 */
+static volatile uint8_t host_seed;
 static uint32_t frame_count;
 static uint32_t reports_sent;
-static float last_x, last_y, last_z;
-static float last_mx, last_my, last_mz;
-static uint16_t last_feed, last_spindle;
-static uint8_t last_flags;
-static bool have_last;
-static bool coord_dirty;
-static bool flags_dirty;
+static volatile float last_x, last_y, last_z;
+static volatile float last_mx, last_my, last_mz;
+static volatile uint16_t last_feed, last_spindle;
+static volatile uint8_t last_flags;
+static volatile bool have_last;
+static volatile bool coord_dirty;
+static volatile bool flags_dirty;
 
 #define LINK_CHANNEL 6
 #define PIN_RGB 48
@@ -139,7 +140,10 @@ static void rgb_set(uint8_t r, uint8_t g, uint8_t b)
 {
     uint8_t grb[3] = {g, r, b};
     rmt_transmit_config_t tx = {0};
-    rmt_tx_wait_all_done(rgb_chan, pdMS_TO_TICKS(20));
+    /* 上一帧还没发完就跳过。不能在这里等，否则急停包会被状态灯卡住。 */
+    if (rmt_tx_wait_all_done(rgb_chan, 0) != ESP_OK) {
+        return;
+    }
     rmt_transmit(rgb_chan, rgb_enc, grb, sizeof(grb), &tx);
 }
 
@@ -216,10 +220,10 @@ static void link_recv(const esp_now_recv_info_t *info, const uint8_t *data, int 
     wheel_last_ms = now_ms();
 }
 
-static void link_send(void)
+static bool link_send(void)
 {
     if (!link_ready) {
-        return;
+        return false;
     }
     link_pkt_t pkt = {
         .magic0 = 0xA5,
@@ -238,7 +242,7 @@ static void link_send(void)
         .mz = (int32_t)(last_mz * 10000.0f),
     };
     uint8_t mac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    esp_now_send(mac, (const uint8_t *)&pkt, sizeof(pkt));
+    return esp_now_send(mac, (const uint8_t *)&pkt, sizeof(pkt)) == ESP_OK;
 }
 
 static void link_start(void)
@@ -527,8 +531,7 @@ void app_main(void)
 
         bool disp_due = flags_dirty || (coord_dirty && (uint32_t)(now - disp_ms) >= 80) ||
                         (have_last && (uint32_t)(now - disp_ms) >= 400);
-        if (disp_due) {
-            link_send();
+        if (disp_due && link_send()) {
             flags_dirty = false;
             coord_dirty = false;
             disp_ms = now;
