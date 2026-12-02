@@ -711,10 +711,11 @@ void app_main(void)
 
         if ((uint32_t)(now - log_ms) >= 1000) {
             log_ms = now;
-            ESP_LOGI(TAG, "%s pkts %lu rssi %d mach3 %s reset %s  X %.4f Y %.4f Z %.4f",
+            ESP_LOGI(TAG, "%s pkts %lu rssi %d mach3 %s reset %s  X %.4f Y %.4f Z %.4f  A %d B %d enc %ld",
                      link_up ? "LINK OK" : "NO LINK", (unsigned long)link_packets, link_rssi,
                      mach3_ok ? "YES" : "NO", mach3_reset ? "FLASH" : "OFF",
-                     coord_x, coord_y, coord_z);
+                     coord_x, coord_y, coord_z,
+                     gpio_get_level(PIN_ENC_A), gpio_get_level(PIN_ENC_B), (long)encoder);
         }
         vTaskDelay(pdMS_TO_TICKS(1));
     }
