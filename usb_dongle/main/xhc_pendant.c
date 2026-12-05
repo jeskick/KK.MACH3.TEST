@@ -7,6 +7,7 @@
  *   idf.py -p COMx flash monitor
  */
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -212,7 +213,13 @@ static void link_recv(const esp_now_recv_info_t *info, const uint8_t *data, int 
         wheel_last = wheel;
         wheel_seen = true;
     } else {
-        wheel_left += (int16_t)(wheel - wheel_last);
+        int16_t step = (int16_t)(wheel - wheel_last);
+        /* 反方向时丢掉还没发给 Mach3 的旧格。已经送出去的那一格会走完，接着就反向。 */
+        if ((wheel_left > 0 && step < 0) || (wheel_left < 0 && step > 0)) {
+            wheel_left = step;
+        } else {
+            wheel_left += step;
+        }
         wheel_last = wheel;
     }
     taskEXIT_CRITICAL(&in_mux);
@@ -421,36 +428,154 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
     consume_host_bytes(buffer, bufsize);
 }
 
-static bool send_pendant_report(void)
+static int8_t jog_inflight;
+static uint32_t jog_ms;
+static float jog_last_pos;
+static uint32_t jog_stable_ms;
+static bool jog_saw_move;
+static uint8_t estop_phase;
+static uint32_t estop_until;
+static uint8_t reset_phase;
+static uint32_t reset_until;
+
+static float axis_pos(uint8_t axis)
+{
+    if (axis == 0x11) {
+        return last_x;
+    }
+    if (axis == 0x12) {
+        return last_y;
+    }
+    if (axis == 0x13) {
+        return last_z;
+    }
+    return 0.0f;
+}
+
+static float step_moved(uint8_t step)
+{
+    if (step == 0x0E) {
+        return 0.004f;
+    }
+    if (step == 0x0F) {
+        return 0.04f;
+    }
+    if (step == 0x10) {
+        return 0.4f;
+    }
+    return 0.0004f;
+}
+
+/* 插件每次只看拨轮正负，并且机床还在动时会把新的一格丢掉。
+ * 这里只看下一格该不该发，发出去之后才记成“这一格还在走”。 */
+static int8_t peek_jog_step(uint8_t axis, uint8_t step, uint8_t estop)
+{
+    uint32_t now = now_ms();
+    if (estop || axis == AXIS_OFF) {
+        taskENTER_CRITICAL(&in_mux);
+        wheel_left = 0;
+        taskEXIT_CRITICAL(&in_mux);
+        jog_inflight = 0;
+        return 0;
+    }
+    if (jog_inflight != 0) {
+        float pos = axis_pos(axis);
+        float moved = step_moved(step);
+        if (have_last && fabsf(pos - jog_last_pos) >= moved) {
+            jog_saw_move = true;
+            jog_stable_ms = now;
+            jog_last_pos = pos;
+        }
+        bool settled = jog_saw_move && (uint32_t)(now - jog_stable_ms) >= 60;
+        bool no_motion = !jog_saw_move && (uint32_t)(now - jog_ms) >= 350;
+        bool too_long = (uint32_t)(now - jog_ms) >= 2000;
+        if (settled || no_motion || too_long) {
+            jog_inflight = 0;
+        }
+    }
+    if (jog_inflight != 0) {
+        return 0;
+    }
+    int32_t pending;
+    taskENTER_CRITICAL(&in_mux);
+    pending = wheel_left;
+    taskEXIT_CRITICAL(&in_mux);
+    if (pending > 0) {
+        return 1;
+    }
+    if (pending < 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static void commit_jog_step(int8_t delta, uint8_t axis)
+{
+    taskENTER_CRITICAL(&in_mux);
+    if (delta > 0 && wheel_left > 0) {
+        wheel_left -= 1;
+    } else if (delta < 0 && wheel_left < 0) {
+        wheel_left += 1;
+    }
+    taskEXIT_CRITICAL(&in_mux);
+    jog_inflight = delta;
+    jog_ms = now_ms();
+    jog_last_pos = axis_pos(axis);
+    jog_saw_move = false;
+    jog_stable_ms = jog_ms;
+}
+
+static uint8_t pulse_reset(uint8_t btn, uint8_t estop)
+{
+    if (!estop) {
+        estop_phase = 0;
+        estop_until = 0;
+    } else if (estop_phase == 0) {
+        estop_phase = 1;
+    }
+    if (btn != 0x01) {
+        reset_phase = 0;
+        reset_until = 0;
+    } else if (reset_phase == 0) {
+        reset_phase = 1;
+    }
+    /* 复位只保持很短。一直按着的话，Mach3 会认为复位按钮没有松开，弹出“错误复位”。 */
+    if (estop_phase == 1 || reset_phase == 1) {
+        return 0x01;
+    }
+    if (btn == 0x01) {
+        return 0;
+    }
+    return btn;
+}
+
+static void note_reset_sent(uint8_t reported)
+{
+    uint32_t now = now_ms();
+    if (reported != 0x01) {
+        return;
+    }
+    if (estop_phase == 1) {
+        if (estop_until == 0) {
+            estop_until = now + 80;
+        } else if ((int32_t)(estop_until - now) <= 0) {
+            estop_phase = 2;
+        }
+    }
+    if (reset_phase == 1) {
+        if (reset_until == 0) {
+            reset_until = now + 80;
+        } else if ((int32_t)(reset_until - now) <= 0) {
+            reset_phase = 2;
+        }
+    }
+}
+
+static bool send_pendant_report(uint8_t axis, uint8_t step, uint8_t btn, int8_t delta)
 {
     if (!tud_mounted() || !tud_hid_ready()) {
         return false;
     }
-    uint8_t axis;
-    uint8_t step;
-    uint8_t btn;
-    uint8_t estop;
-    int8_t delta = 0;
-    taskENTER_CRITICAL(&in_mux);
-    axis = in_axis;
-    step = in_step;
-    btn = in_btn;
-    estop = in_estop;
-    /* ShuttlePro 把按键 1 交给 Mach3 复位（OEM 1021），并且只在按键变化时触发一次。
-     * 急停按住期间一直送 1，松开后回到 0，不会再触发第二次，所以复位会保持。 */
-    if (estop) {
-        btn = 0x01;
-        wheel_left = 0;
-    }
-    if (wheel_left > 127) {
-        delta = 127;
-    } else if (wheel_left < -127) {
-        delta = -127;
-    } else {
-        delta = (int8_t)wheel_left;
-    }
-    wheel_left -= delta;
-    taskEXIT_CRITICAL(&in_mux);
     uint8_t random_byte = (uint8_t)(esp_random() & 0xFF);
     /* 1 复位、2 停止、3 启动直接放在按键字节。其余功能插件只在修饰字节为 0x0C 时才执行。 */
     uint8_t report_key = btn;
@@ -472,9 +597,6 @@ static bool send_pendant_report(void)
         crc,
     };
     if (!tud_hid_report(REPORT_IN, packet, sizeof(packet))) {
-        taskENTER_CRITICAL(&in_mux);
-        wheel_left += delta;
-        taskEXIT_CRITICAL(&in_mux);
         return false;
     }
     reports_sent++;
@@ -516,19 +638,24 @@ void app_main(void)
         uint8_t step;
         uint8_t btn;
         uint8_t estop;
-        int32_t pending;
         taskENTER_CRITICAL(&in_mux);
         axis = in_axis;
         step = in_step;
         btn = in_btn;
         estop = in_estop;
-        pending = wheel_left;
         taskEXIT_CRITICAL(&in_mux);
-        uint8_t eff_btn = estop ? 0x01 : btn;
-        /* 有变化或拨轮还没发完就马上送。空闲只留 300 ms 心跳，Mach3 才不会把设备当成断开。 */
+        uint8_t eff_btn = pulse_reset(btn, estop);
+        int8_t delta = peek_jog_step(axis, step, estop);
+        bool reset_release = (estop_phase == 1 && estop_until != 0 && (int32_t)(estop_until - now) <= 0) ||
+                             (reset_phase == 1 && reset_until != 0 && (int32_t)(reset_until - now) <= 0);
+        /* 拨轮一格一格送，不再因为队列里还有格就每 2 ms 塞一包。空闲 300 ms 心跳。 */
         bool hid_due = axis != hid_axis || step != hid_step || eff_btn != hid_btn || estop != hid_estop ||
-                       pending != 0 || (uint32_t)(now - hid_ms) >= 300;
-        if (hid_due && send_pendant_report()) {
+                       delta != 0 || reset_release || (uint32_t)(now - hid_ms) >= 300;
+        if (hid_due && send_pendant_report(axis, step, eff_btn, delta)) {
+            if (delta != 0) {
+                commit_jog_step(delta, axis);
+            }
+            note_reset_sent(eff_btn);
             hid_axis = axis;
             hid_step = step;
             hid_btn = eff_btn;
