@@ -615,7 +615,7 @@ static void status_bar(bool up)
     draw_band(0, 20, up ? "LINK OK" : "NO LINK", 7, 24, 16, fg, bg, true);
 }
 
-/* PCF8574：地址脚接 GND 是 0x20，成品模块也常见 8574A 的 0x38。按下为低。 */
+/* 成品模块拨码全部打到 ON 时，PCF8574 是 0x27，PCF8574A 是 0x3F。按下为低。 */
 #define NAV_UP    0x01
 #define NAV_DOWN  0x02
 #define NAV_LEFT  0x04
@@ -681,18 +681,20 @@ static void pcf_start(void)
 
 static void pcf_try(void)
 {
-    /* 模块还没接上时，一次只探一个地址。16 个地址各等 20 ms 会把急停和拨轮卡住。 */
-    static const uint8_t addrs[] = {0x20, 0x38};
+    /* 一次只探一个地址，避免把急停和拨轮卡住。0x27 / 0x3F 是拨码全 ON。 */
+    static const uint8_t addrs[] = {0x27, 0x3F, 0x20, 0x38};
     static uint8_t which;
     if (i2c_bus == NULL || pcf_ok) {
         return;
     }
     uint8_t addr = addrs[which];
-    which ^= 1;
+    which = (uint8_t)((which + 1) % (sizeof(addrs) / sizeof(addrs[0])));
     if (i2c_master_probe(i2c_bus, addr, 5) == ESP_OK) {
         pcf_attach(addr);
     }
 }
+
+static void show_nav(uint8_t down);
 
 static void poll_nav(void)
 {
@@ -753,6 +755,7 @@ static void poll_nav(void)
             menu_open = !menu_open;
             ok_long = true;
         }
+        show_nav((uint8_t)~stable);
         return;
     }
 
@@ -781,6 +784,25 @@ static void poll_nav(void)
             ctrl_btn = pulse_code;
             ctrl_btn_name = pulse_name;
         }
+    }
+    show_nav(now_down);
+}
+
+static void show_nav(uint8_t down)
+{
+    if (ctrl_btn != 0) {
+        return;
+    }
+    if (down & NAV_OK) {
+        ctrl_btn_name = "OK";
+    } else if (down & NAV_UP) {
+        ctrl_btn_name = "UP";
+    } else if (down & NAV_DOWN) {
+        ctrl_btn_name = "DOWN";
+    } else if (down & NAV_LEFT) {
+        ctrl_btn_name = "LEFT";
+    } else if (down & NAV_RIGHT) {
+        ctrl_btn_name = "RIGHT";
     }
 }
 

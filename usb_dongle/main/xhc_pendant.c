@@ -452,13 +452,20 @@ static bool send_pendant_report(void)
     wheel_left -= delta;
     taskEXIT_CRITICAL(&in_mux);
     uint8_t random_byte = (uint8_t)(esp_random() & 0xFF);
-    /* ShuttlePro 用当天日期（显示包第 3 字节）和按键算校验，对不上就整包丢掉。 */
+    /* 1 复位、2 停止、3 启动直接放在按键字节。其余功能插件只在修饰字节为 0x0C 时才执行。 */
+    uint8_t report_key = btn;
+    uint8_t report_mod = 0;
+    if (btn >= 0x04) {
+        report_key = 0x0C;
+        report_mod = btn;
+    }
+    /* ShuttlePro 用当天日期（显示包第 3 字节）和按键字节算校验，对不上就整包丢掉。 */
     uint8_t inv = (uint8_t)~random_byte;
-    uint8_t crc = (uint8_t)((inv + btn) ^ (host_seed | inv));
+    uint8_t crc = (uint8_t)((inv + report_key) ^ (host_seed | inv));
     uint8_t packet[7] = {
         random_byte,
-        btn,
-        0x00,
+        report_key,
+        report_mod,
         step,
         axis,
         (uint8_t)delta,
