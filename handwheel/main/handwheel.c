@@ -661,7 +661,7 @@ static void pcf_scan(void)
             }
         }
         if ((addr & 0x07) == 0) {
-            vTaskDelay(pdMS_TO_TICKS(1));
+            vTaskDelay(pdMS_TO_TICKS(10));
         }
     }
     esp_log_level_set("i2c.master", ESP_LOG_NONE);
@@ -685,7 +685,10 @@ static bool pcf_attach(uint8_t addr)
         return false;
     }
     uint8_t ones = 0xFF;
-    if (i2c_master_transmit(pcf_dev, &ones, 1, 5) != ESP_OK) {
+    /* 系统节拍是 100 Hz，短于 10 ms 的超时会被算成 0，驱动立刻放弃。 */
+    esp_err_t err = i2c_master_transmit(pcf_dev, &ones, 1, 20);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "PCF8574 0x%02X write %s", addr, esp_err_to_name(err));
         i2c_master_bus_rm_device(pcf_dev);
         pcf_dev = NULL;
         return false;
@@ -722,7 +725,7 @@ static void pcf_try(void)
     }
     uint8_t addr = addrs[which];
     which = (uint8_t)((which + 1) % (sizeof(addrs) / sizeof(addrs[0])));
-    if (i2c_master_probe(i2c_bus, addr, 5) == ESP_OK) {
+    if (i2c_master_probe(i2c_bus, addr, 20) == ESP_OK) {
         pcf_attach(addr);
     }
 }
@@ -764,8 +767,8 @@ static void poll_nav(void)
     uint8_t ones = 0xFF;
     uint8_t raw = 0xFF;
     static uint8_t fail;
-    if (i2c_master_transmit(pcf_dev, &ones, 1, 5) != ESP_OK ||
-        i2c_master_receive(pcf_dev, &raw, 1, 5) != ESP_OK) {
+    if (i2c_master_transmit(pcf_dev, &ones, 1, 20) != ESP_OK ||
+        i2c_master_receive(pcf_dev, &raw, 1, 20) != ESP_OK) {
         /* 连续失败就丢掉这颗芯片，下次重新探测。不能把 OK 按住的状态留在菜单里。 */
         if (++fail >= 5) {
             fail = 0;
@@ -1006,6 +1009,6 @@ void app_main(void)
                      pcf_ok ? 1 : 0, nav_raw,
                      gpio_get_level(PIN_I2C_SDA), gpio_get_level(PIN_I2C_SCL));
         }
-        vTaskDelay(pdMS_TO_TICKS(1));
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
