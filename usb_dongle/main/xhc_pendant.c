@@ -169,6 +169,9 @@ static uint8_t in_estop;
 static int16_t wheel_last;
 static int32_t wheel_left;
 static bool wheel_seen;
+static int8_t wheel_sign;
+static uint32_t wheel_turn_ms;
+static uint8_t want_reverse;
 static portMUX_TYPE in_mux = portMUX_INITIALIZER_UNLOCKED;
 
 typedef struct __attribute__((packed)) {
@@ -214,11 +217,13 @@ static void link_recv(const esp_now_recv_info_t *info, const uint8_t *data, int 
         wheel_seen = true;
     } else {
         int16_t step = (int16_t)(wheel - wheel_last);
-        /* 反方向时丢掉还没发给 Mach3 的旧格。已经送出去的那一格会走完，接着就反向。 */
-        if ((wheel_left > 0 && step < 0) || (wheel_left < 0 && step > 0)) {
-            wheel_left = step;
-        } else {
-            wheel_left += step;
+        if (step != 0) {
+            int8_t dir = step > 0 ? 1 : -1;
+            if (wheel_sign != 0 && dir != wheel_sign) {
+                want_reverse = 1;
+            }
+            wheel_sign = dir;
+            wheel_turn_ms = now_ms();
         }
         wheel_last = wheel;
     }
@@ -466,19 +471,38 @@ static float step_moved(uint8_t step)
     return 0.0004f;
 }
 
-/* 插件每次只看拨轮正负，并且机床还在动时会把新的一格丢掉。
- * 这里只看下一格该不该发，发出去之后才记成“这一格还在走”。 */
+/* 手还在转就按住这一个方向，插件不会每格都停。
+ * 手停下就不再补发剩下的格。反向要等当前运动停住再换向。 */
 static int8_t peek_jog_step(uint8_t axis, uint8_t step, uint8_t estop)
 {
     uint32_t now = now_ms();
+    int8_t sign;
+    uint32_t turned;
+    uint8_t reverse;
+    taskENTER_CRITICAL(&in_mux);
+    sign = wheel_sign;
+    turned = wheel_turn_ms;
+    reverse = want_reverse;
     if (estop || axis == AXIS_OFF) {
-        taskENTER_CRITICAL(&in_mux);
         wheel_left = 0;
+        wheel_sign = 0;
+        want_reverse = 0;
+    }
+    taskEXIT_CRITICAL(&in_mux);
+    if (estop || axis == AXIS_OFF) {
+        jog_inflight = 0;
+        return 0;
+    }
+    bool turning = sign != 0 && (uint32_t)(now - turned) < 150;
+    if (!turning) {
+        taskENTER_CRITICAL(&in_mux);
+        wheel_sign = 0;
+        want_reverse = 0;
         taskEXIT_CRITICAL(&in_mux);
         jog_inflight = 0;
         return 0;
     }
-    if (jog_inflight != 0) {
+    if (reverse && jog_inflight != 0 && jog_inflight != sign) {
         float pos = axis_pos(axis);
         float moved = step_moved(step);
         if (have_last && fabsf(pos - jog_last_pos) >= moved) {
@@ -487,37 +511,21 @@ static int8_t peek_jog_step(uint8_t axis, uint8_t step, uint8_t estop)
             jog_last_pos = pos;
         }
         bool settled = jog_saw_move && (uint32_t)(now - jog_stable_ms) >= 60;
-        bool no_motion = !jog_saw_move && (uint32_t)(now - jog_ms) >= 350;
+        bool no_motion = !jog_saw_move && (uint32_t)(now - jog_ms) >= 200;
         bool too_long = (uint32_t)(now - jog_ms) >= 2000;
-        if (settled || no_motion || too_long) {
-            jog_inflight = 0;
+        if (!settled && !no_motion && !too_long) {
+            return 0;
         }
+        taskENTER_CRITICAL(&in_mux);
+        want_reverse = 0;
+        taskEXIT_CRITICAL(&in_mux);
+        jog_inflight = 0;
     }
-    if (jog_inflight != 0) {
-        return 0;
-    }
-    int32_t pending;
-    taskENTER_CRITICAL(&in_mux);
-    pending = wheel_left;
-    taskEXIT_CRITICAL(&in_mux);
-    if (pending > 0) {
-        return 1;
-    }
-    if (pending < 0) {
-        return -1;
-    }
-    return 0;
+    return sign;
 }
 
 static void commit_jog_step(int8_t delta, uint8_t axis)
 {
-    taskENTER_CRITICAL(&in_mux);
-    if (delta > 0 && wheel_left > 0) {
-        wheel_left -= 1;
-    } else if (delta < 0 && wheel_left < 0) {
-        wheel_left += 1;
-    }
-    taskEXIT_CRITICAL(&in_mux);
     jog_inflight = delta;
     jog_ms = now_ms();
     jog_last_pos = axis_pos(axis);
@@ -648,10 +656,14 @@ void app_main(void)
         int8_t delta = peek_jog_step(axis, step, estop);
         bool reset_release = (estop_phase == 1 && estop_until != 0 && (int32_t)(estop_until - now) <= 0) ||
                              (reset_phase == 1 && reset_until != 0 && (int32_t)(reset_until - now) <= 0);
-        /* 拨轮一格一格送，不再因为队列里还有格就每 2 ms 塞一包。空闲 300 ms 心跳。 */
+        static int8_t hid_delta;
+        /* 同一个方向每 50 ms 续一次，手轮不停机床就连续走。方向变成 0 时马上送 0，插件才会松开。 */
+        bool jog_refresh = delta != 0 && (hid_delta != delta || (uint32_t)(now - jog_ms) >= 50);
+        bool jog_release = delta == 0 && hid_delta != 0;
         bool hid_due = axis != hid_axis || step != hid_step || eff_btn != hid_btn || estop != hid_estop ||
-                       delta != 0 || reset_release || (uint32_t)(now - hid_ms) >= 300;
+                       jog_refresh || jog_release || reset_release || (uint32_t)(now - hid_ms) >= 300;
         if (hid_due && send_pendant_report(axis, step, eff_btn, delta)) {
+            hid_delta = delta;
             if (delta != 0) {
                 commit_jog_step(delta, axis);
             }
