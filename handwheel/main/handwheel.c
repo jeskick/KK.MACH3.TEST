@@ -642,6 +642,38 @@ static uint8_t pulse_code;
 static const char *pulse_name = "----";
 static uint32_t pulse_until;
 
+static uint8_t nav_raw = 0xFF;
+
+static bool pcf_attach(uint8_t addr);
+
+static void pcf_scan(void)
+{
+    int sda = gpio_get_level(PIN_I2C_SDA);
+    int scl = gpio_get_level(PIN_I2C_SCL);
+    ESP_LOGI(TAG, "I2C idle SDA %d SCL %d", sda, scl);
+    esp_log_level_set("i2c.master", ESP_LOG_NONE);
+    uint8_t hit = 0;
+    for (uint8_t addr = 0x08; addr <= 0x77; addr++) {
+        if (i2c_master_probe(i2c_bus, addr, 10) == ESP_OK) {
+            ESP_LOGI(TAG, "I2C ack 0x%02X", addr);
+            if (hit == 0 || addr == 0x27 || addr == 0x3F) {
+                hit = addr;
+            }
+        }
+        if ((addr & 0x07) == 0) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+    }
+    esp_log_level_set("i2c.master", ESP_LOG_NONE);
+    sda = gpio_get_level(PIN_I2C_SDA);
+    scl = gpio_get_level(PIN_I2C_SCL);
+    if (hit != 0) {
+        pcf_attach(hit);
+    } else {
+        ESP_LOGW(TAG, "I2C none SDA %d SCL %d", sda, scl);
+    }
+}
+
 static bool pcf_attach(uint8_t addr)
 {
     i2c_device_config_t dev = {
@@ -677,6 +709,7 @@ static void pcf_start(void)
         ESP_LOGW(TAG, "I2C bus not started");
         return;
     }
+    pcf_scan();
 }
 
 static void pcf_try(void)
@@ -746,6 +779,10 @@ static void poll_nav(void)
     }
     fail = 0;
     raw |= 0xE0;
+    nav_raw = raw;
+    if (raw != stable) {
+        ESP_LOGI(TAG, "NAV raw %02X down %02X", raw, (uint8_t)~raw & 0x1F);
+    }
     if (raw != pending) {
         pending = raw;
         pending_ms = now;
@@ -961,11 +998,13 @@ void app_main(void)
 
         if ((uint32_t)(now - log_ms) >= 1000) {
             log_ms = now;
-            ESP_LOGI(TAG, "%s pkts %lu rssi %d mach3 %s reset %s  X %.4f Y %.4f Z %.4f  A %d B %d enc %ld",
+            ESP_LOGI(TAG, "%s pkts %lu rssi %d mach3 %s reset %s  X %.4f Y %.4f Z %.4f  A %d B %d enc %ld  pcf %d raw %02X SDA %d SCL %d",
                      link_up ? "LINK OK" : "NO LINK", (unsigned long)link_packets, link_rssi,
                      mach3_ok ? "YES" : "NO", mach3_reset ? "FLASH" : "OFF",
                      coord_x, coord_y, coord_z,
-                     gpio_get_level(PIN_ENC_A), gpio_get_level(PIN_ENC_B), (long)encoder);
+                     gpio_get_level(PIN_ENC_A), gpio_get_level(PIN_ENC_B), (long)encoder,
+                     pcf_ok ? 1 : 0, nav_raw,
+                     gpio_get_level(PIN_I2C_SDA), gpio_get_level(PIN_I2C_SCL));
         }
         vTaskDelay(pdMS_TO_TICKS(1));
     }
