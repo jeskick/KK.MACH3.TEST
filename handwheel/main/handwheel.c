@@ -393,10 +393,10 @@ static void read_controls(void)
 
     int step = hold_pos(switch_pos(PIN_SWB_1, PIN_SWB_2, PIN_SWB_3, PIN_SWB_4),
                         &step_held, &step_seen, &step_count);
-    /* Mach3 只认这四档，单位是每格毫米：x1=0.001 对刀，x10=0.01 正常，
-     * x100=0.1 快速，x1000=1 快移。100 格转一圈，快移一圈约 100 mm。 */
-    static const uint8_t step_code[] = {0x0D, 0x0D, 0x0E, 0x0F, 0x10};
-    static const char *step_name[] = {"----", "x1", "x10", "x100", "x1000"};
+    /* 插件按这个字节设点动速度，只有 2%、5%、10%、30%、60%、100%。
+     * 标准档保持 5%。没有 4% 和 20%，所以最小仍是 2%，快速用 30%，快移用 60%。 */
+    static const uint8_t step_code[] = {0x0D, 0x0D, 0x0E, 0x10, 0x1A};
+    static const char *step_name[] = {"----", "2%", "5%", "30%", "60%"};
     ctrl_step = step_code[step];
     ctrl_step_name = step_name[step];
 

@@ -23,7 +23,7 @@
 #define PIN_SWA_3 8
 #define PIN_SWA_4 13
 
-/* 波段开关 B，一刀四段。公共端接 GND，选中为低。x1 对刀，x10 正常，x100 快速，x1000 快移。 */
+/* 波段开关 B，一刀四段。公共端接 GND，选中为低。2% 对刀，5% 正常，30% 快速，60% 快移。 */
 #define PIN_SWB_1 15
 #define PIN_SWB_2 16
 #define PIN_SWB_3 17
