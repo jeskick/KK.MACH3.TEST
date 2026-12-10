@@ -1,0 +1,16 @@
+Rem	Probe Down by Blue sky tec.
+FeedCurrent = GetOemDRO(818) 	'Get the current settings
+ZCurrent = GetOemDro(802)
+
+Code "G4 P1"			'Pause 1 second to give time to position probe plate
+Code "F50"			'slow feed rate to 20 MM/MIN
+GageH = GetUserDRO(1151)
+ZNew = ZCurrent - 30		'probe down 30mm 
+Code "G31 Z" &ZNew
+While IsMoving()
+Wend
+Call SetDro (2,GageH)
+
+FinalMove = GageH +10
+Code  "G0 Z" &FinalMove
+Code "F" &FeedCurrent  		'restore starting 
