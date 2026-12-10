@@ -442,6 +442,13 @@ static uint8_t estop_phase;
 static uint32_t estop_until;
 static uint8_t reset_phase;
 static uint32_t reset_until;
+static uint32_t reset_led_ms;
+
+/* 显示包 bit6 是复位灯。灯会闪，主循环看到一次就保持约 1.2 秒，避免闪灭的空隙被当成已经恢复。 */
+static bool mach3_in_reset(void)
+{
+    return reset_led_ms != 0 && (uint32_t)(now_ms() - reset_led_ms) < 1200;
+}
 
 static float axis_pos(uint8_t axis)
 {
@@ -538,7 +545,8 @@ static uint8_t pulse_reset(uint8_t btn, uint8_t estop)
     if (!estop) {
         estop_phase = 0;
         estop_until = 0;
-    } else if (estop_phase == 0) {
+    } else if (estop_phase == 0 && !mach3_in_reset()) {
+        /* 软件已经在急停闪烁时，再按急停不能再送复位。复位是翻转的，再送一次会把闪烁取消。 */
         estop_phase = 1;
     }
     if (btn != 0x01) {
@@ -652,6 +660,9 @@ void app_main(void)
         btn = in_btn;
         estop = in_estop;
         taskEXIT_CRITICAL(&in_mux);
+        if (have_last && (last_flags & 0x40) != 0) {
+            reset_led_ms = now;
+        }
         uint8_t eff_btn = pulse_reset(btn, estop);
         int8_t delta = peek_jog_step(axis, step, estop);
         bool reset_release = (estop_phase == 1 && estop_until != 0 && (int32_t)(estop_until - now) <= 0) ||
