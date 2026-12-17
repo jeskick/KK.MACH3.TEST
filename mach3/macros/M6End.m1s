@@ -1,6 +1,5 @@
 ' 换好刀并按下循环启动后执行。自动到固定对刀块探测，把刀长差写入当前刀具。
-' 坐标都是回零之后的机械坐标。先抬到 SafeZ，再走 XY，最后才下降。
-SafeZ = 35.780
+' 横移前抬到系统安全Z。当前已经更高就不下降。
 SetterX = 145.875
 SetterY = -161.136
 ApproachZ = 15.780
@@ -16,9 +15,20 @@ Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
 Line Input #1, RefLine
 Close #1
 RefZ = Val(RefLine)
-
 Code "G49"
+If IsSafeZ() = 1 Then
+SafeZ = GetSafeZ()
+Else
+SafeZ = 0
+End If
 CurrentZ = GetOemDro(85)
+If CurrentZ > SafeZ Then
+SafeZ = CurrentZ
+End If
+If SafeZ <= ApproachZ Then
+MsgBox "系统安全Z不高于对刀高度。请把安全Z设成Z轴最高点的机械坐标。"
+Code "M30"
+Else
 If CurrentZ < SafeZ Then
 Code "G00 G53 Z" & SafeZ
 While IsMoving()
@@ -30,7 +40,6 @@ Wend
 Code "G00 G53 Z" & ApproachZ
 While IsMoving()
 Wend
-
 StartZ = GetOemDro(85)
 Code "G91"
 Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
@@ -49,5 +58,6 @@ HitMachineZ = GetVar(2002) + GetOemDro(32)
 ToolLength = HitMachineZ - RefZ
 Call SetOemDro(42, ToolLength)
 Code "G43 H" & GetSelectedTool()
+End If
 End If
 End If

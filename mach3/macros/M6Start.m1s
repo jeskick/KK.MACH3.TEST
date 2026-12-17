@@ -1,13 +1,20 @@
-' 换刀前执行。主轴停，先抬到安全高度，再走到换刀位置。
-' 下面三个数改成回零之后的机械坐标。Z 取较高的安全高度。
-SafeZ = 35.780
+' 换刀前执行。主轴停，先抬到系统安全Z，再走到换刀位置。
+' 当前已经更高就不下降。
 ChangeX = -100
 ChangeY = -80
 
 SetCurrentTool(GetSelectedTool())
 Code "M5"
 Code "G49"
+If IsSafeZ() = 1 Then
+SafeZ = GetSafeZ()
+Else
+SafeZ = 0
+End If
 CurrentZ = GetOemDro(85)
+If CurrentZ > SafeZ Then
+SafeZ = CurrentZ
+End If
 If CurrentZ < SafeZ Then
 Code "G00 G53 Z" & SafeZ
 While IsMoving()

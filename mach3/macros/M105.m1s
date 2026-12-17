@@ -1,7 +1,6 @@
 ' 记录基准刀。第一把刀的刀长保持 0，并已在工件表面把 G54 的 Z 对成 0。
 ' 在 MDI 执行一次 M105。对刀块不移动、基准刀不更换，就不用再执行。
-' 先抬到 SafeZ，再走 XY，最后才降到 ApproachZ。
-SafeZ = 35.780
+' 横移前抬到系统安全Z。当前已经更高就不下降。
 SetterX = 145.875
 SetterY = -161.136
 ApproachZ = 15.780
@@ -9,7 +8,18 @@ ProbeDrop = 20
 ProbeFeed = 60
 
 Code "G49"
+If IsSafeZ() = 1 Then
+SafeZ = GetSafeZ()
+Else
+SafeZ = 0
+End If
 CurrentZ = GetOemDro(85)
+If CurrentZ > SafeZ Then
+SafeZ = CurrentZ
+End If
+If SafeZ <= ApproachZ Then
+MsgBox "系统安全Z不高于对刀高度。请把安全Z设成Z轴最高点的机械坐标。"
+Else
 If CurrentZ < SafeZ Then
 Code "G00 G53 Z" & SafeZ
 While IsMoving()
@@ -21,7 +31,6 @@ Wend
 Code "G00 G53 Z" & ApproachZ
 While IsMoving()
 Wend
-
 StartZ = GetOemDro(85)
 Code "G91"
 Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
@@ -40,4 +49,5 @@ Open "C:\Mach3\ToolSetterRef.txt" For Output As #1
 Print #1, HitMachineZ
 Close #1
 MsgBox "基准已保存：" & HitMachineZ
+End If
 End If
