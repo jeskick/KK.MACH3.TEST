@@ -219,11 +219,19 @@ static void link_recv(const esp_now_recv_info_t *info, const uint8_t *data, int 
         int16_t step = (int16_t)(wheel - wheel_last);
         if (step != 0) {
             int8_t dir = step > 0 ? 1 : -1;
-            if (wheel_sign != 0 && dir != wheel_sign) {
-                want_reverse = 1;
+            uint32_t t = now_ms();
+            /* 刚往一边记上一格又马上退回来，是触点抖，不是手在反转。清掉方向，插件才会松开。 */
+            if (wheel_sign != 0 && dir != wheel_sign && (uint32_t)(t - wheel_turn_ms) <= 100) {
+                wheel_sign = 0;
+                want_reverse = 0;
+                wheel_turn_ms = t;
+            } else {
+                if (wheel_sign != 0 && dir != wheel_sign) {
+                    want_reverse = 1;
+                }
+                wheel_sign = dir;
+                wheel_turn_ms = t;
             }
-            wheel_sign = dir;
-            wheel_turn_ms = now_ms();
         }
         wheel_last = wheel;
     }

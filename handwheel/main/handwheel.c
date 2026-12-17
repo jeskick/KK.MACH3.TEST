@@ -87,6 +87,7 @@ static void lcd_flush(void)
 }
 
 static void service_fast(void);
+static uint32_t now_ms(void);
 
 static void lcd_fill(uint16_t color)
 {
@@ -263,25 +264,76 @@ static int switch_pos(int p1, int p2, int p3, int p4)
     return 0;
 }
 
+/* 毛刺比手拧快得多。一整串靠在一起的沿只留打断前的计数，避免停在格边上自己往一个方向加。 */
+#define ENC_BURST_CYCLES 36000u
+static volatile uint32_t enc_edge_cycle;
+static volatile int32_t enc_burst_base;
+
+static inline uint32_t IRAM_ATTR enc_cycle(void)
+{
+    uint32_t ccount;
+    __asm__ volatile("rsr.ccount %0" : "=a"(ccount));
+    return ccount;
+}
+
 static void IRAM_ATTR enc_isr(void *arg)
 {
     (void)arg;
+    uint32_t cyc = enc_cycle();
     uint8_t now = (uint8_t)((gpio_get_level(PIN_ENC_A) << 1) | gpio_get_level(PIN_ENC_B));
+    uint32_t dt = cyc - enc_edge_cycle;
+    if (enc_edge_cycle != 0 && dt < ENC_BURST_CYCLES) {
+        encoder = enc_burst_base;
+        enc_prev = now;
+        return;
+    }
+    enc_edge_cycle = cyc;
+    enc_burst_base = encoder;
     encoder += enc_table[(enc_prev << 2) | now];
     enc_prev = now;
 }
 
-/* 满 4 个计数才算一格，并从这个位置重新算。
- * 停在格上时触点会来回抖一两下，不够新的一格就不再发给 Mach3，
- * 否则插件会一直按住点动，直到反向转一下才停。 */
+/* 满 4 个计数才算一格。单独一格要稳住再发出去。
+ * 刚记上一格又退回两下，就是停在触点上的抖动，把这一格收回。
+ * 不然插件会按住这个方向一直点动，直到反向转一下才停。 */
 static int32_t enc_mark;
+static int32_t enc_seen;
+static uint32_t enc_seen_ms;
+static int8_t enc_take_dir;
+static uint32_t enc_take_ms;
 
 static int16_t wheel_detents(void)
 {
-    int32_t moved = encoder - enc_mark;
+    int32_t pos = encoder;
+    int32_t moved = pos - enc_mark;
     if (moved >= 4 || moved <= -4) {
         int32_t steps = moved / 4;
-        enc_mark += steps * 4;
+        int32_t next = enc_mark + steps * 4;
+        if (steps >= 2 || steps <= -2) {
+            enc_mark = next;
+            enc_seen = next;
+            enc_seen_ms = now_ms();
+            enc_take_dir = steps > 0 ? 1 : -1;
+            enc_take_ms = enc_seen_ms;
+        } else if (next != enc_seen) {
+            enc_seen = next;
+            enc_seen_ms = now_ms();
+        } else if ((uint32_t)(now_ms() - enc_seen_ms) >= 15) {
+            enc_mark = next;
+            enc_take_dir = steps > 0 ? 1 : -1;
+            enc_take_ms = now_ms();
+        }
+    } else {
+        enc_seen = enc_mark;
+        if (enc_take_dir > 0 && (uint32_t)(now_ms() - enc_take_ms) <= 100 && pos <= enc_mark - 2) {
+            enc_mark -= 4;
+            enc_seen = enc_mark;
+            enc_take_dir = 0;
+        } else if (enc_take_dir < 0 && (uint32_t)(now_ms() - enc_take_ms) <= 100 && pos >= enc_mark + 2) {
+            enc_mark += 4;
+            enc_seen = enc_mark;
+            enc_take_dir = 0;
+        }
     }
     return (int16_t)(enc_mark / 4);
 }
