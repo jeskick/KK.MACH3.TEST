@@ -6,17 +6,17 @@ Code "G49"
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
 Else
-SafeZ = -5
+SafeZ = -15
 End If
-If SafeZ > -1 Then
-SafeZ = -5
+If SafeZ > -10 Then
+SafeZ = -15
 End If
 CurrentZ = GetOemDro(85)
 If CurrentZ > SafeZ Then
 SafeZ = CurrentZ
 End If
 If CurrentZ < SafeZ Then
-Code "G00 G53 Z" & SafeZ
+Code "G00 G53 Z" & Format(SafeZ, "0.000")
 While IsMoving()
 Wend
 End If
