@@ -25,6 +25,8 @@ Code "G0 Z" & StartZ
 Else
 Call SetDro(2, Plate)
 Code "G0 Z" & (Plate + 10)
+While IsMoving()
+Wend
 Answer = MsgBox("工件 Z 已设置。拿走浮动对刀块后点确定，去固定对刀块记基准。", 1)
 If Answer = 1 Then
 Code "M105"
