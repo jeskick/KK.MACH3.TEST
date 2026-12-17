@@ -16,6 +16,7 @@ Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
 Line Input #1, RefLine
 Close #1
 RefZ = Val(RefLine)
+FeedCurrent = GetOemDRO(818)
 Code "G49"
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
@@ -47,6 +48,7 @@ Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
 While IsMoving()
 Wend
 Code "G90"
+Code "F" & FeedCurrent
 Travel = Abs(GetOemDro(85) - StartZ)
 Code "G00 G53 Z" & SafeZ
 While IsMoving()

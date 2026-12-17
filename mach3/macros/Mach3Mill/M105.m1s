@@ -8,6 +8,7 @@ ApproachZ = GetUserDRO(1004)
 If SetterX = 0 And SetterY = 0 And ApproachZ = 0 Then
 MsgBox "固定对刀器位置还是 0。请先在界面填好 X、Y、Z。"
 Else
+FeedCurrent = GetOemDRO(818)
 Code "G49"
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
@@ -38,6 +39,7 @@ Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
 While IsMoving()
 Wend
 Code "G90"
+Code "F" & FeedCurrent
 Travel = Abs(GetOemDro(85) - StartZ)
 Code "G00 G53 Z" & SafeZ
 While IsMoving()

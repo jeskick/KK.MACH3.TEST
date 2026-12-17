@@ -1,0 +1,4 @@
+' 开机或复位时，对刀块高度还是 0 就填上默认厚度。
+If GetUserDRO(1001) = 0 Then
+Call SetUserDRO(1001, 19.4)
+End If
