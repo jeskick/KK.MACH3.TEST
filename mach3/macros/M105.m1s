@@ -1,0 +1,40 @@
+' 记录基准刀。第一把刀的刀长保持 0，并已在工件表面把 G54 的 Z 对成 0。
+' 在 MDI 执行一次 M105。对刀块不移动、基准刀不更换，就不用再执行。
+SafeZ = -5
+SetterX = -30
+SetterY = -20
+ApproachZ = -40
+ProbeDrop = 20
+ProbeFeed = 60
+
+Code "G49"
+Code "G00 G53 Z" & SafeZ
+While IsMoving()
+Wend
+Code "G00 G53 X" & SetterX & " Y" & SetterY
+While IsMoving()
+Wend
+Code "G00 G53 Z" & ApproachZ
+While IsMoving()
+Wend
+
+StartZ = GetOemDro(85)
+Code "G91"
+Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
+While IsMoving()
+Wend
+Code "G90"
+Travel = Abs(GetOemDro(85) - StartZ)
+Code "G00 G53 Z" & SafeZ
+While IsMoving()
+Wend
+If Travel > ProbeDrop - 0.5 Then
+    MsgBox "没有碰到对刀块，基准没有保存。"
+    End
+End If
+
+HitMachineZ = GetVar(2002) + GetOemDro(32)
+Open "C:\Mach3\ToolSetterRef.txt" For Output As #1
+Print #1, HitMachineZ
+Close #1
+MsgBox "基准已保存：" & HitMachineZ

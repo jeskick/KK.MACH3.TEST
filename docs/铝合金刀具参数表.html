@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>铝合金刀具切削参数表</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm 12mm 14mm 12mm; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Microsoft YaHei", "微软雅黑", sans-serif;
+    color: #1a1a1a;
+    font-size: 11px;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; font-weight: 700; }
+  .sub { margin: 0 0 10px; color: #333; line-height: 1.45; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #222; padding: 4px 6px; text-align: center; vertical-align: middle; }
+  th { background: #1f4e79; color: #fff; font-weight: 600; }
+  tr.used td { background: #fff3cd; }
+  td.left { text-align: left; }
+  .note { margin-top: 8px; line-height: 1.5; }
+  .note b { font-weight: 700; }
+  .legend { margin-top: 6px; font-size: 10.5px; }
+  .legend span { display: inline-block; width: 12px; height: 12px; background: #fff3cd; border: 1px solid #222; vertical-align: -2px; margin-right: 4px; }
+</style>
+</head>
+<body>
+  <h1>铝合金立铣刀切削参数表</h1>
+  <p class="sub">材料按软铝、硬质合金立铣刀。主轴不超过 18000 r/min，进给不超过 2000 mm/min。黄底是这台机床已经在 2 mm 铝板上跑过的参数。轴向吃刀是每一刀向下的深度，径向吃刀是刀侧吃进材料的宽度。</p>
+  <table>
+    <thead>
+      <tr>
+        <th>刀径 mm</th>
+        <th>刃数</th>
+        <th>加工方式</th>
+        <th>转速 r/min</th>
+        <th>进给 mm/min</th>
+        <th>轴向每刀 mm</th>
+        <th>径向吃刀 mm</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1.0</td><td>2</td><td>螺旋下刀、开粗</td><td>18000</td><td>80</td><td>0.10</td><td>0.30</td>
+      </tr>
+      <tr>
+        <td>1.0</td><td>2</td><td>侧面精修</td><td>18000</td><td>100</td><td>0.15</td><td>0.05</td>
+      </tr>
+      <tr>
+        <td>2.0</td><td>2</td><td>螺旋下刀、开粗</td><td>18000</td><td>140</td><td>0.30</td><td>0.60</td>
+      </tr>
+      <tr>
+        <td>2.0</td><td>2</td><td>侧面精修</td><td>18000</td><td>160</td><td>0.40</td><td>0.08</td>
+      </tr>
+      <tr class="used">
+        <td>2.5</td><td>4</td><td>螺旋下刀</td><td>18000</td><td>100</td><td>0.80</td><td>0.40</td>
+      </tr>
+      <tr class="used">
+        <td>2.5</td><td>4</td><td>侧面粗加工</td><td>18000</td><td>200</td><td>0.80</td><td>0.40，侧面留 0.15 给精修</td>
+      </tr>
+      <tr class="used">
+        <td>2.5</td><td>4</td><td>侧面精修</td><td>18000</td><td>150</td><td>0.80</td><td>0.15</td>
+      </tr>
+      <tr>
+        <td>3.0</td><td>3</td><td>螺旋下刀、开粗</td><td>18000</td><td>280</td><td>0.50</td><td>0.90</td>
+      </tr>
+      <tr>
+        <td>3.0</td><td>3</td><td>侧面精修</td><td>18000</td><td>240</td><td>0.60</td><td>0.10</td>
+      </tr>
+      <tr>
+        <td>4.0</td><td>3</td><td>开槽、开粗</td><td>16000</td><td>480</td><td>0.60</td><td>1.20</td>
+      </tr>
+      <tr>
+        <td>4.0</td><td>4</td><td>侧面粗加工</td><td>16000</td><td>640</td><td>0.80</td><td>1.00</td>
+      </tr>
+      <tr>
+        <td>4.0</td><td>4</td><td>侧面精修</td><td>16000</td><td>480</td><td>1.00</td><td>0.15</td>
+      </tr>
+      <tr class="used">
+        <td>4.0</td><td>4</td><td>顶面去毛刺</td><td>18000</td><td>60</td><td>0，刀尖贴在上表面</td><td>刀心贴着轮廓边线</td>
+      </tr>
+      <tr>
+        <td>6.0</td><td>3</td><td>开槽、开粗</td><td>12000</td><td>720</td><td>0.90</td><td>1.80</td>
+      </tr>
+      <tr>
+        <td>6.0</td><td>4</td><td>侧面粗加工</td><td>12000</td><td>960</td><td>1.20</td><td>1.50</td>
+      </tr>
+      <tr>
+        <td>6.0</td><td>4</td><td>侧面精修</td><td>14000</td><td>700</td><td>1.50</td><td>0.20</td>
+      </tr>
+      <tr>
+        <td>8.0</td><td>3</td><td>开槽、开粗</td><td>9000</td><td>810</td><td>1.20</td><td>2.40</td>
+      </tr>
+      <tr>
+        <td>8.0</td><td>4</td><td>侧面粗加工</td><td>10000</td><td>1200</td><td>1.60</td><td>2.00</td>
+      </tr>
+      <tr>
+        <td>8.0</td><td>4</td><td>侧面精修</td><td>11000</td><td>880</td><td>2.00</td><td>0.20</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="legend"><span></span>黄底为本机 2 mm 铝板已用参数。</p>
+  <div class="note">
+    <b>用法。</b>下刀用螺旋或斜向，不要垂直扎下去。开槽优先用 2 刃或 3 刃，排屑比 4 刃好；侧面光洁用 4 刃。2 mm 薄板可以按黄底每刀 0.8 mm；更厚的铝料不要照搬 0.8，改用同刀径那一行的轴向每刀。进给已经按刃数算过，刃数不同不能只改转速、进给照抄。<br>
+    <b>对应关系。</b>转速 = 1000 × 线速度 ÷ (3.1416 × 刀径)。进给 = 转速 × 刃数 × 每齿进给。本表小刀每齿大约 0.002–0.004 mm，6 mm、8 mm 开粗大约 0.02–0.03 mm。线速度大约 140–250 m/min，小刀被 18000 r/min 封顶，所以线速度偏低，用来保刀。<br>
+    <b>不要用。</b>全刀宽槽铣、一次切完整个刀径，小刀容易崩。铝易粘刀，用吹气把屑吹走。声音变尖或刀上有积屑时，先把进给降一档，不要先把转速拉满。
+  </div>
+</body>
+</html>
