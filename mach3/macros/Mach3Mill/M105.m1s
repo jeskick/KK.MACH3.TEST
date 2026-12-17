@@ -1,12 +1,13 @@
-' 记录基准刀。第一把刀的刀长保持 0，并已在工件表面把 G54 的 Z 对成 0。
-' 在 MDI 执行一次 M105。对刀块不移动、基准刀不更换，就不用再执行。
-' 横移前抬到系统安全Z。当前已经更高就不下降。
-SetterX = 145.875
-SetterY = -161.136
-ApproachZ = 15.780
+' 用当前这把基准刀，到界面「固定对刀器位置」记下机床 Z。不改变工件坐标。
+' 对刀块不移动、基准刀不更换，就不用再执行。
 ProbeDrop = 20
 ProbeFeed = 60
-
+SetterX = GetUserDRO(1002)
+SetterY = GetUserDRO(1003)
+ApproachZ = GetUserDRO(1004)
+If SetterX = 0 And SetterY = 0 And ApproachZ = 0 Then
+MsgBox "固定对刀器位置还是 0。请先在界面填好 X、Y、Z。"
+Else
 Code "G49"
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
@@ -42,12 +43,13 @@ Code "G00 G53 Z" & SafeZ
 While IsMoving()
 Wend
 If Travel > ProbeDrop - 0.5 Then
-MsgBox "没有碰到对刀块，基准没有保存。"
+MsgBox "没有碰到固定对刀块，基准没有保存。"
 Else
 HitMachineZ = GetVar(2002) + GetOemDro(32)
 Open "C:\Mach3\ToolSetterRef.txt" For Output As #1
 Print #1, HitMachineZ
 Close #1
-MsgBox "基准已保存：" & HitMachineZ
+MsgBox "固定对刀基准已保存：" & HitMachineZ
+End If
 End If
 End If

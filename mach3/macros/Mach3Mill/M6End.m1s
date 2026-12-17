@@ -1,14 +1,15 @@
-' 换好刀并按下循环启动后执行。自动到固定对刀块探测，把刀长差写入当前刀具。
-' 横移前抬到系统安全Z。当前已经更高就不下降。
-SetterX = 145.875
-SetterY = -161.136
-ApproachZ = 15.780
+' 换好刀并按下循环开始后执行。到界面上的固定对刀位置探测，把刀长差写入当前刀具。
 ProbeDrop = 20
 ProbeFeed = 60
-
+SetterX = GetUserDRO(1002)
+SetterY = GetUserDRO(1003)
+ApproachZ = GetUserDRO(1004)
 Dim RefLine
-If Dir("C:\Mach3\ToolSetterRef.txt") = "" Then
-MsgBox "还没有基准。第一把刀对好工件 Z 之后，先在 MDI 执行 M105。"
+If SetterX = 0 And SetterY = 0 And ApproachZ = 0 Then
+MsgBox "固定对刀器位置还是 0。请先在界面填好 X、Y、Z。"
+Code "M30"
+ElseIf Dir("C:\Mach3\ToolSetterRef.txt") = "" Then
+MsgBox "还没有固定对刀基准。基准刀在工件上浮动对刀之后，再执行一次 M105。"
 Code "M30"
 Else
 Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
@@ -51,7 +52,7 @@ Code "G00 G53 Z" & SafeZ
 While IsMoving()
 Wend
 If Travel > ProbeDrop - 0.5 Then
-MsgBox "没有碰到对刀块，程序已停止。"
+MsgBox "没有碰到固定对刀块，程序已停止。"
 Code "M30"
 Else
 HitMachineZ = GetVar(2002) + GetOemDro(32)
