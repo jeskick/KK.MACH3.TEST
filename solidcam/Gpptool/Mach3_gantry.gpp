@@ -1,6 +1,6 @@
 ; General Post Processor
 ; Machine           : Mach3 gantry  X300 Y450 Z100
-; Type              : 3-axis gantry, mm, spindle 24000, feed 2100 mm/min, no G28, no G18/G19, no Haas G187
+; Type              : 3-axis gantry, mm, spindle 24000, feed 2100 mm/min, no G28, no Haas G187
 ; SubRoutines       : No
 ; Comp Type         : Wear
 ; Customer          : n/a
@@ -1094,13 +1094,13 @@ endp
 endp
 
 @arc_yz
-    ; YZ arcs are G19. Mach3 on this machine stays in G17, so break them into lines.
-    call @usr_arc_linear
+    ; YZ arc. Mach3 runs this as G19 with the CAM arc unchanged.
+    call @usr_arc
 endp
 
 @arc_zx
-    ; ZX arcs are G18. Mach3 on this machine stays in G17, so break them into lines.
-    call @usr_arc_linear
+    ; ZX arc. Mach3 runs this as G18 with the CAM arc unchanged.
+    call @usr_arc
 endp
 
 @usr_arc
@@ -1171,80 +1171,6 @@ endp
     {['F'feed ' ']}
     change(nRapidfeed)          = true
     change(cWo) = FALSE ;!@#$%AC Fix for ChangeBit Intermittent problem 
-endp
-
-@usr_arc_linear
-    ; Break a G18 or G19 arc into G01 segments. G17 helices stay in @usr_arc.
-    ; xcenter_rel is the center minus the start point, so the start is center - relative.
-    local numeric nSx nSy nSz nEx nEy nEz nSu nSv nSweep nAng nStep nTheta nCos nSin nU nV nFrac
-    call @usr_clamp_feed
-    if bFeedoutput
-        change(feed) = true
-        bFeedoutput = false
-    endif
-    nSx = xcenter - xcenter_rel
-    nSy = ycenter - ycenter_rel
-    nSz = zcenter - zcenter_rel
-    nEx = xpos
-    nEy = ypos
-    nEz = zpos
-    nSweep = abs(arc_size)
-    if arc_direction eq CCW then
-        nAng = nSweep
-    else
-        nAng = -nSweep
-    endif
-    if arc_plane eq ZX
-        nSu = nSz - zcenter
-        nSv = nSx - xcenter
-    else
-        nSu = nSy - ycenter
-        nSv = nSz - zcenter
-    endif
-    nStep = 5
-    if nAng < 0
-        nStep = -5
-    endif
-    nTheta = 0
-    if nSweep < 0.001
-        nTheta = nAng
-    endif
-    while abs(nTheta) < nSweep
-        if (nSweep - abs(nTheta)) > 5
-            nTheta = nTheta + nStep
-        else
-            nTheta = nAng
-        endif
-        nCos = cos(nTheta)
-        nSin = sin(nTheta)
-        nU = nSu * nCos - nSv * nSin
-        nV = nSu * nSin + nSv * nCos
-        if nSweep < 0.001
-            nFrac = 1
-        else
-            nFrac = abs(nTheta) / nSweep
-        endif
-        if arc_plane eq ZX
-            xpos = xcenter + nV
-            zpos = zcenter + nU
-            ypos = nSy + (nEy - nSy) * nFrac
-        else
-            ypos = ycenter + nU
-            zpos = zcenter + nV
-            xpos = nSx + (nEx - nSx) * nFrac
-        endif
-        if abs(nTheta) >= nSweep
-            xpos = nEx
-            ypos = nEy
-            zpos = nEz
-        endif
-        iMotionmode = 1
-        {nb, 'G01 X'xpos ' Y'ypos ' Z'zpos ' F'feed ' '}
-    endw
-    xpos = nEx
-    ypos = nEy
-    zpos = nEz
-    change(nRapidfeed) = true
 endp
 
 ;-------------------
@@ -1401,7 +1327,6 @@ endp
 @drill
     ; Handle output for drill cycles
     local logical skipZpos
-    local numeric nPeck
     skipZpos = false
     call @usr_clamp_feed
     if job_type eq '3-d drill' and prev_command eq '@drill_point'
@@ -1423,22 +1348,22 @@ endp
         if P_Dwell eq 0
             change(P_Dwell) = false
         endif
-        nPeck = Q_Peck
-        if I_FirstPeck ne 0
-            nPeck = I_FirstPeck
+        if I_FirstPeck eq 0
+            {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' Q'Q_Peck,[' P'P_Dwell],' F'feed' 'cDrCys}
+        else
+            {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' I'I_FirstPeck' J'J_ReduceAmount' K'K_MinimumDepth,[' P'P_Dwell],' F'feed' 'cDrCys}
         endif
-        {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' Q'nPeck,[' P'P_Dwell],' F'feed' 'cDrCys}
     endif
     if drill_type eq G73
         iDrillmode = 73
         if P_Dwell eq 0
             change(P_Dwell) = false
         endif
-        nPeck = Q_Peck
-        if I_FirstPeck ne 0
-            nPeck = I_FirstPeck
+        if I_FirstPeck eq 0
+            {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' Q'Q_Peck' K'K_MinimumDepth,[' P'P_Dwell],' F'feed' 'cDrCys}
+        else
+            {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' I'I_FirstPeck' J'J_ReduceAmount' K'K_MinimumDepth,[' P'P_Dwell],' F'feed' 'cDrCys}
         endif
-        {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' Q'nPeck,[' P'P_Dwell],' F'feed' 'cDrCys}
     endif
     if drill_type eq G84
         iDrillmode = 84
@@ -1490,12 +1415,11 @@ endp
         {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' F'feed ' 'cDrCys}
     endif
     if drill_type eq G87
-        ; Mach3 has no G87 back-bore. Feed in and feed out instead.
         if P_Dwell eq 0
-            iDrillmode = 85
+            iDrillmode = 87
             {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' F'feed ' 'cDrCys}
         else
-            iDrillmode = 89
+            iDrillmode = 88
             {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' P'P_Dwell' F'feed' 'cDrCys}
         endif
     endif
