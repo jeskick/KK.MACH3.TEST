@@ -1,5 +1,5 @@
-' æ¢å¥½åˆ€å¹¶æŒ‰ä¸‹å¾ªçŽ¯å¯åŠ¨åŽæ‰§è¡Œã€‚è‡ªåŠ¨åˆ°å›ºå®šå¯¹åˆ€å—æŽ¢æµ‹ï¼ŒæŠŠåˆ€é•¿å·®å†™å…¥å½“å‰åˆ€å…·ã€‚
-' åæ ‡éƒ½æ˜¯å›žé›¶ä¹‹åŽçš„æœºæ¢°åæ ‡ã€‚ProbeDrop æ˜¯ä»ŽæŽ¥è¿‘é«˜åº¦å‘ä¸‹å¯»æ‰¾çš„è·ç¦»ã€‚
+' »»ºÃµ¶²¢°´ÏÂÑ­»·Æô¶¯ºóÖ´ÐÐ¡£×Ô¶¯µ½¹Ì¶¨¶Ôµ¶¿éÌ½²â£¬°Ñµ¶³¤²îÐ´Èëµ±Ç°µ¶¾ß¡£
+' ×ø±ê¶¼ÊÇ»ØÁãÖ®ºóµÄ»úÐµ×ø±ê¡£ProbeDrop ÊÇ´Ó½Ó½ü¸ß¶ÈÏòÏÂÑ°ÕÒµÄ¾àÀë¡£
 SafeZ = 15.780
 SetterX = 145.875
 SetterY = -161.136
@@ -9,46 +9,42 @@ ProbeFeed = 60
 
 Dim RefLine
 If Dir("C:\Mach3\ToolSetterRef.txt") = "" Then
-    MsgBox "è¿˜æ²¡æœ‰åŸºå‡†ã€‚ç¬¬ä¸€æŠŠåˆ€å¯¹å¥½å·¥ä»¶ Z ä¹‹åŽï¼Œå…ˆåœ¨ MDI æ‰§è¡Œ M105ã€‚"
+    MsgBox "»¹Ã»ÓÐ»ù×¼¡£µÚÒ»°Ñµ¶¶ÔºÃ¹¤¼þ Z Ö®ºó£¬ÏÈÔÚ MDI Ö´ÐÐ M105¡£"
     Code "M30"
-    End
-End If
-Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
-Line Input #1, RefLine
-Close #1
-RefZ = Val(RefLine)
+Else
+    Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
+    Line Input #1, RefLine
+    Close #1
+    RefZ = Val(RefLine)
 
-Code "G49"
-Code "G00 G53 Z" & SafeZ
-While IsMoving()
-Wend
-Code "G00 G53 X" & SetterX & " Y" & SetterY
-While IsMoving()
-Wend
-Code "G00 G53 Z" & ApproachZ
-While IsMoving()
-Wend
-
-StartZ = GetOemDro(85)
-Code "G91"
-Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
-While IsMoving()
-Wend
-Code "G90"
-Travel = Abs(GetOemDro(85) - StartZ)
-If Travel > ProbeDrop - 0.5 Then
+    Code "G49"
     Code "G00 G53 Z" & SafeZ
     While IsMoving()
     Wend
-    MsgBox "æ²¡æœ‰ç¢°åˆ°å¯¹åˆ€å—ï¼Œç¨‹åºå·²åœæ­¢ã€‚"
-    Code "M30"
-    End
-End If
+    Code "G00 G53 X" & SetterX & " Y" & SetterY
+    While IsMoving()
+    Wend
+    Code "G00 G53 Z" & ApproachZ
+    While IsMoving()
+    Wend
 
-HitMachineZ = GetVar(2002) + GetOemDro(32)
-ToolLength = HitMachineZ - RefZ
-Call SetOemDro(42, ToolLength)
-Code "G43 H" & GetSelectedTool()
-Code "G00 G53 Z" & SafeZ
-While IsMoving()
-Wend
+    StartZ = GetOemDro(85)
+    Code "G91"
+    Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
+    While IsMoving()
+    Wend
+    Code "G90"
+    Travel = Abs(GetOemDro(85) - StartZ)
+    Code "G00 G53 Z" & SafeZ
+    While IsMoving()
+    Wend
+    If Travel > ProbeDrop - 0.5 Then
+        MsgBox "Ã»ÓÐÅöµ½¶Ôµ¶¿é£¬³ÌÐòÒÑÍ£Ö¹¡£"
+        Code "M30"
+    Else
+        HitMachineZ = GetVar(2002) + GetOemDro(32)
+        ToolLength = HitMachineZ - RefZ
+        Call SetOemDro(42, ToolLength)
+        Code "G43 H" & GetSelectedTool()
+    End If
+End If

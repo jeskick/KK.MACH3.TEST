@@ -1,5 +1,5 @@
-' è®°å½•åŸºå‡†åˆ€ã€‚ç¬¬ä¸€æŠŠåˆ€çš„åˆ€é•¿ä¿æŒ 0ï¼Œå¹¶å·²åœ¨å·¥ä»¶è¡¨é¢æŠŠ G54 çš„ Z å¯¹æˆ 0ã€‚
-' åœ¨ MDI æ‰§è¡Œä¸€æ¬¡ M105ã€‚å¯¹åˆ€å—ä¸ç§»åŠ¨ã€åŸºå‡†åˆ€ä¸æ›´æ¢ï¼Œå°±ä¸ç”¨å†æ‰§è¡Œã€‚
+' ¼ÇÂ¼»ù×¼µ¶¡£µÚÒ»°Ñµ¶µÄµ¶³¤±£³Ö 0£¬²¢ÒÑÔÚ¹¤¼ş±íÃæ°Ñ G54 µÄ Z ¶Ô³É 0¡£
+' ÔÚ MDI Ö´ĞĞÒ»´Î M105¡£¶Ôµ¶¿é²»ÒÆ¶¯¡¢»ù×¼µ¶²»¸ü»»£¬¾Í²»ÓÃÔÙÖ´ĞĞ¡£
 SafeZ = 15.780
 SetterX = 145.875
 SetterY = -161.136
@@ -29,12 +29,11 @@ Code "G00 G53 Z" & SafeZ
 While IsMoving()
 Wend
 If Travel > ProbeDrop - 0.5 Then
-    MsgBox "æ²¡æœ‰ç¢°åˆ°å¯¹åˆ€å—ï¼ŒåŸºå‡†æ²¡æœ‰ä¿å­˜ã€‚"
-    End
+    MsgBox "Ã»ÓĞÅöµ½¶Ôµ¶¿é£¬»ù×¼Ã»ÓĞ±£´æ¡£"
+Else
+    HitMachineZ = GetVar(2002) + GetOemDro(32)
+    Open "C:\Mach3\ToolSetterRef.txt" For Output As #1
+    Print #1, HitMachineZ
+    Close #1
+    MsgBox "»ù×¼ÒÑ±£´æ£º" & HitMachineZ
 End If
-
-HitMachineZ = GetVar(2002) + GetOemDro(32)
-Open "C:\Mach3\ToolSetterRef.txt" For Output As #1
-Print #1, HitMachineZ
-Close #1
-MsgBox "åŸºå‡†å·²ä¿å­˜ï¼š" & HitMachineZ
