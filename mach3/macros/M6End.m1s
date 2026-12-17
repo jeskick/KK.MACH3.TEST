@@ -1,6 +1,6 @@
 ' 换好刀并按下循环启动后执行。自动到固定对刀块探测，把刀长差写入当前刀具。
-' 坐标都是回零之后的机械坐标。ProbeDrop 是从接近高度向下寻找的距离。
-SafeZ = 15.780
+' 坐标都是回零之后的机械坐标。先抬到 SafeZ，再走 XY，最后才下降。
+SafeZ = 35.780
 SetterX = 145.875
 SetterY = -161.136
 ApproachZ = 15.780
@@ -9,42 +9,45 @@ ProbeFeed = 60
 
 Dim RefLine
 If Dir("C:\Mach3\ToolSetterRef.txt") = "" Then
-    MsgBox "还没有基准。第一把刀对好工件 Z 之后，先在 MDI 执行 M105。"
-    Code "M30"
+MsgBox "还没有基准。第一把刀对好工件 Z 之后，先在 MDI 执行 M105。"
+Code "M30"
 Else
-    Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
-    Line Input #1, RefLine
-    Close #1
-    RefZ = Val(RefLine)
+Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
+Line Input #1, RefLine
+Close #1
+RefZ = Val(RefLine)
 
-    Code "G49"
-    Code "G00 G53 Z" & SafeZ
-    While IsMoving()
-    Wend
-    Code "G00 G53 X" & SetterX & " Y" & SetterY
-    While IsMoving()
-    Wend
-    Code "G00 G53 Z" & ApproachZ
-    While IsMoving()
-    Wend
+Code "G49"
+CurrentZ = GetOemDro(85)
+If CurrentZ < SafeZ Then
+Code "G00 G53 Z" & SafeZ
+While IsMoving()
+Wend
+End If
+Code "G00 G53 X" & SetterX & " Y" & SetterY
+While IsMoving()
+Wend
+Code "G00 G53 Z" & ApproachZ
+While IsMoving()
+Wend
 
-    StartZ = GetOemDro(85)
-    Code "G91"
-    Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
-    While IsMoving()
-    Wend
-    Code "G90"
-    Travel = Abs(GetOemDro(85) - StartZ)
-    Code "G00 G53 Z" & SafeZ
-    While IsMoving()
-    Wend
-    If Travel > ProbeDrop - 0.5 Then
-        MsgBox "没有碰到对刀块，程序已停止。"
-        Code "M30"
-    Else
-        HitMachineZ = GetVar(2002) + GetOemDro(32)
-        ToolLength = HitMachineZ - RefZ
-        Call SetOemDro(42, ToolLength)
-        Code "G43 H" & GetSelectedTool()
-    End If
+StartZ = GetOemDro(85)
+Code "G91"
+Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
+While IsMoving()
+Wend
+Code "G90"
+Travel = Abs(GetOemDro(85) - StartZ)
+Code "G00 G53 Z" & SafeZ
+While IsMoving()
+Wend
+If Travel > ProbeDrop - 0.5 Then
+MsgBox "没有碰到对刀块，程序已停止。"
+Code "M30"
+Else
+HitMachineZ = GetVar(2002) + GetOemDro(32)
+ToolLength = HitMachineZ - RefZ
+Call SetOemDro(42, ToolLength)
+Code "G43 H" & GetSelectedTool()
+End If
 End If
