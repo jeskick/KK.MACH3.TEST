@@ -1,6 +1,6 @@
 ; General Post Processor
 ; Machine           : Mach3 gantry  X300 Y450 Z100
-; Type              : 3-axis gantry, mm, spindle 24000, feed 2100 mm/min, no G28 home return
+; Type              : 3-axis gantry, mm, spindle 24000, feed 2100 mm/min, no G28, no G18/G19, no Haas G187
 ; SubRoutines       : No
 ; Comp Type         : Wear
 ; Customer          : n/a
@@ -41,7 +41,7 @@
     global integer iCoolantM1 iCoolantM2 iCoolantM3 iCoolantM4 iCoolantM5 iCoolantM6 iCoolantM7 iCoolantM8
     global integer iCoolantM1ON iCoolantM2ON iCoolantM3ON iCoolantM4ON iCoolantM5ON iCoolantM6ON iCoolantM7ON iCoolantM8ON
     global integer iCoolantM1OFF iCoolantM2OFF iCoolantM3OFF iCoolantM4OFF iCoolantM5OFF iCoolantM6OFF iCoolantM7OFF iCoolantM8OFF
-    global numeric nTcXnext nTcYnext nTcZnext nTcCnext nCorrectedpeck nRapidfeed nG187_E_gpp nHeightCompcode nG84feed
+    global numeric nTcXnext nTcYnext nTcZnext nTcCnext nCorrectedpeck nRapidfeed nSpinmax nG187_E_gpp nHeightCompcode nG84feed
 
     ; Non GPPL variables
     num_user_procs =    1
@@ -98,7 +98,8 @@ endp
 
                ;--------- Motion (Lines, Arc, etc) ---------
     bSyncdrapid           = false      ;0.70: True = Machine Sync's Rapid Motion (Non-Box Move)
-    nRapidfeed            = 2100.      ; Mach3 axis velocity limit, mm/min
+    nRapidfeed            = 2100.      ; Mach3 axis velocity limit, mm/min. Posted feed is clamped to this
+    nSpinmax              = 24000.     ; Mach3 spindle limit, rpm. Posted S is clamped to this
     iArcmode              = 2          ;0.70: Sets Arc Output Mode (1=AbsIJK, 2=IncIJK, 3=R 360AbsIJK, 4=R 360IncIJK)
 
                ;--------- Work Offset ---------
@@ -136,12 +137,12 @@ endp
     iCoolantM3OFF         = 9          ;0.70: Code: High Pressure Flood Coolant OFF
     iCoolantM4ON          = 8          ;0.70: Code: Low Pressure Flood Coolant ON
     iCoolantM4OFF         = 9          ;0.70: Code: Low Pressure Flood Coolant OFF
-    iCoolantM5ON          = 88         ;0.70: Code: High Pressure Coolant Through Tool ON
-    iCoolantM5OFF         = 89         ;0.70: Code: High Pressure Coolant Through Tool OFF
+    iCoolantM5ON          = 8          ; Mach3 has no M88. Through-tool coolant uses flood M8
+    iCoolantM5OFF         = 9          ; Mach3 coolant off
     iCoolantM6ON          = 8          ;0.70: Code: Low Pressure Coolant Through Tool ON
     iCoolantM6OFF         = 9          ;0.70: Code: Low Pressure Coolant Through Tool OFF
-    iCoolantM7ON          = 83         ;0.70: Code: Air Blast ON
-    iCoolantM7OFF         = 84         ;0.70: Code: Air Blast OFF
+    iCoolantM7ON          = 8          ; Mach3 has no M83. Air blast uses flood M8
+    iCoolantM7OFF         = 9          ; Mach3 coolant off
     iCoolantM8ON          = 8          ;0.70: Code: Minimum Quantity Lubrication ON
     iCoolantM8OFF         = 9          ;0.70: Code: Minimum Quantity Lubrication OFF
     bSpinOnlyUseS         = false      ;0.70: True = Disables outputting M3/M4, only used S (ie. "S1000" instead of "S1000 M3")
@@ -938,27 +939,7 @@ endp
 endp
 
 @usr_HSM_mode
-    ; Handle output of HSM code
-    if iG187_P eq 0
-        iG187_P = 2 ;Default = 2
-    endif
-    iG187_P_gpp = iG187_P   
-    nG187_E_gpp = nG187_E
-    if change(iG187_P_gpp) or change (nG187_E_gpp)
-        if change(nG187_E_gpp) and nG187_E_gpp eq 0
-            {nb,'G187 '}
-            change(nG187_E_gpp) = false
-            change(iG187_P_gpp) = false
-            if (iG187_P_gpp) ne 2
-                change(iG187_P_gpp) = true
-            endif      
-        endif
-        if change(iG187_P_gpp) or change (nG187_E_gpp) 
-            {nb,'G187 '['P'iG187_P_gpp' ']['E'nG187_E_gpp' ']}
-        endif
-        change(iG187_P_gpp) = false
-        change(nG187_E_gpp) = false
-    endif
+    ; Haas G187 is not a Mach3 code. Leave the tolerance in SolidCAM and output nothing.
 endp
 
 ;--------------------
@@ -1084,8 +1065,16 @@ endp
     call @usr_line
 endp
 
+@usr_clamp_feed
+    ; Mach3 will not exceed the motor velocity. Keep the posted feed inside that limit.
+    if feed > nRapidfeed
+        feed = nRapidfeed
+    endif
+endp
+
 @usr_line
     ; Handle output for line movement (G01)
+    call @usr_clamp_feed
     if bFeedoutput
         change(feed) = true
         bFeedoutput  = false
@@ -1105,21 +1094,18 @@ endp
 endp
 
 @arc_yz
-    ; SolidCAM call to YZ arc movement
-    ; We not use this procedure to output code
-    ; We create our own procedure for this so that we have one arc formatting section
-    call @usr_arc
+    ; YZ arcs are G19. Mach3 on this machine stays in G17, so break them into lines.
+    call @usr_arc_linear
 endp
 
 @arc_zx
-    ; SolidCAM call to ZX arc movement
-    ; We not use this procedure to output code
-    ; We create our own procedure for this so that we have one arc formatting section
-    call @usr_arc
+    ; ZX arcs are G18. Mach3 on this machine stays in G17, so break them into lines.
+    call @usr_arc_linear
 endp
 
 @usr_arc
     ; Handle output for arc movement (G02/G03)
+    call @usr_clamp_feed
     if bFeedoutput
         change(feed) = true
         bFeedoutput  = false
@@ -1185,6 +1171,80 @@ endp
     {['F'feed ' ']}
     change(nRapidfeed)          = true
     change(cWo) = FALSE ;!@#$%AC Fix for ChangeBit Intermittent problem 
+endp
+
+@usr_arc_linear
+    ; Break a G18 or G19 arc into G01 segments. G17 helices stay in @usr_arc.
+    ; xcenter_rel is the center minus the start point, so the start is center - relative.
+    local numeric nSx nSy nSz nEx nEy nEz nSu nSv nSweep nAng nStep nTheta nCos nSin nU nV nFrac
+    call @usr_clamp_feed
+    if bFeedoutput
+        change(feed) = true
+        bFeedoutput = false
+    endif
+    nSx = xcenter - xcenter_rel
+    nSy = ycenter - ycenter_rel
+    nSz = zcenter - zcenter_rel
+    nEx = xpos
+    nEy = ypos
+    nEz = zpos
+    nSweep = abs(arc_size)
+    if arc_direction eq CCW then
+        nAng = nSweep
+    else
+        nAng = -nSweep
+    endif
+    if arc_plane eq ZX
+        nSu = nSz - zcenter
+        nSv = nSx - xcenter
+    else
+        nSu = nSy - ycenter
+        nSv = nSz - zcenter
+    endif
+    nStep = 5
+    if nAng < 0
+        nStep = -5
+    endif
+    nTheta = 0
+    if nSweep < 0.001
+        nTheta = nAng
+    endif
+    while abs(nTheta) < nSweep
+        if (nSweep - abs(nTheta)) > 5
+            nTheta = nTheta + nStep
+        else
+            nTheta = nAng
+        endif
+        nCos = cos(nTheta)
+        nSin = sin(nTheta)
+        nU = nSu * nCos - nSv * nSin
+        nV = nSu * nSin + nSv * nCos
+        if nSweep < 0.001
+            nFrac = 1
+        else
+            nFrac = abs(nTheta) / nSweep
+        endif
+        if arc_plane eq ZX
+            xpos = xcenter + nV
+            zpos = zcenter + nU
+            ypos = nSy + (nEy - nSy) * nFrac
+        else
+            ypos = ycenter + nU
+            zpos = zcenter + nV
+            xpos = nSx + (nEx - nSx) * nFrac
+        endif
+        if abs(nTheta) >= nSweep
+            xpos = nEx
+            ypos = nEy
+            zpos = nEz
+        endif
+        iMotionmode = 1
+        {nb, 'G01 X'xpos ' Y'ypos ' Z'zpos ' F'feed ' '}
+    endw
+    xpos = nEx
+    ypos = nEy
+    zpos = nEz
+    change(nRapidfeed) = true
 endp
 
 ;-------------------
@@ -1341,7 +1401,9 @@ endp
 @drill
     ; Handle output for drill cycles
     local logical skipZpos
+    local numeric nPeck
     skipZpos = false
+    call @usr_clamp_feed
     if job_type eq '3-d drill' and prev_command eq '@drill_point'
         skipZpos = true
     endif
@@ -1361,22 +1423,22 @@ endp
         if P_Dwell eq 0
             change(P_Dwell) = false
         endif
-        if I_FirstPeck eq 0
-            {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' Q'Q_Peck,[' P'P_Dwell],' F'feed' 'cDrCys}
-        else
-            {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' I'I_FirstPeck' J'J_ReduceAmount' K'K_MinimumDepth,[' P'P_Dwell],' F'feed' 'cDrCys}
+        nPeck = Q_Peck
+        if I_FirstPeck ne 0
+            nPeck = I_FirstPeck
         endif
+        {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' Q'nPeck,[' P'P_Dwell],' F'feed' 'cDrCys}
     endif
     if drill_type eq G73
         iDrillmode = 73
         if P_Dwell eq 0
             change(P_Dwell) = false
         endif
-        if I_FirstPeck eq 0
-            {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' Q'Q_Peck' K'K_MinimumDepth,[' P'P_Dwell],' F'feed' 'cDrCys}
-        else
-            {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' I'I_FirstPeck' J'J_ReduceAmount' K'K_MinimumDepth,[' P'P_Dwell],' F'feed' 'cDrCys}
+        nPeck = Q_Peck
+        if I_FirstPeck ne 0
+            nPeck = I_FirstPeck
         endif
+        {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' Q'nPeck,[' P'P_Dwell],' F'feed' 'cDrCys}
     endif
     if drill_type eq G84
         iDrillmode = 84
@@ -1428,11 +1490,12 @@ endp
         {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' F'feed ' 'cDrCys}
     endif
     if drill_type eq G87
+        ; Mach3 has no G87 back-bore. Feed in and feed out instead.
         if P_Dwell eq 0
-            iDrillmode = 87
+            iDrillmode = 85
             {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' F'feed ' 'cDrCys}
         else
-            iDrillmode = 88
+            iDrillmode = 89
             {nb, cDr'G'iDrillmode ' X'xpos' Y'ypos' Z'drill_lower_z' R'drill_upper_z' P'P_Dwell' F'feed' 'cDrCys}
         endif
     endif
@@ -1504,6 +1567,9 @@ endp
 
 @usr_spindle_output
     ; Handle output for spindle
+    if spin > nSpinmax
+        spin = nSpinmax
+    endif
     {nb,'S'spin:integer_def_f ' '}
 endp
 
