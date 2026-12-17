@@ -22,8 +22,12 @@ function Copy-Out([string]$rel) {
 }
 
 Copy-Out 'Mach3Mill.xml'
-Copy-Out '1024.set'
 Copy-Out 'KK.set'
+$oldScreen = Join-Path $dest '1024.set'
+if (Test-Path -LiteralPath $oldScreen) {
+    Remove-Item -LiteralPath $oldScreen -Force
+    Write-Output '已删除 1024.set'
+}
 Copy-Out 'PlugIns\ShuttlePro.dll'
 
 Get-ChildItem -LiteralPath (Join-Path $root 'Bitmaps\MillBitmaps') -File | ForEach-Object {

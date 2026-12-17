@@ -27,7 +27,6 @@ function Copy-In([string]$rel) {
 }
 
 Copy-In 'Mach3Mill.xml'
-Copy-In '1024.set'
 Copy-In 'KK.set'
 Copy-In 'PlugIns\ShuttlePro.dll'
 
