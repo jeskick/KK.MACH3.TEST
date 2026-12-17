@@ -21,10 +21,10 @@ Code "G49"
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
 Else
-SafeZ = -15
+SafeZ = -30
 End If
 If SafeZ > -10 Then
-SafeZ = -15
+SafeZ = -30
 End If
 CurrentZ = GetOemDro(85)
 If CurrentZ > SafeZ Then
