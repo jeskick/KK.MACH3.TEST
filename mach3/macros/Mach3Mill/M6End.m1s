@@ -1,12 +1,12 @@
-' 换好刀并按下循环开始后执行。到界面上的固定对刀位置探测，把刀长差写入当前刀具。
-ProbeDrop = 20
-ProbeFeed = 60
+' 换好刀并按下循环开始后执行。只读固定对刀器 X、Y。从安全高度快速下探，再慢速测一次。
+ZBottom = -100
+FastFeed = 300
+SlowFeed = 60
 SetterX = GetUserDRO(1002)
 SetterY = GetUserDRO(1003)
-ApproachZ = GetUserDRO(1004)
 Dim RefLine
-If SetterX = 0 And SetterY = 0 And ApproachZ = 0 Then
-MsgBox "固定对刀器位置还是 0。请先在界面填好 X、Y、Z。"
+If SetterX = 0 And SetterY = 0 Then
+MsgBox "请先在界面填好 X、Y。Z 不用填。"
 Code "M30"
 ElseIf Dir("C:\Mach3\ToolSetterRef.txt") = "" Then
 MsgBox "还没有固定对刀基准。基准刀在工件上浮动对刀之后，再执行一次 M105。"
@@ -27,10 +27,6 @@ CurrentZ = GetOemDro(85)
 If CurrentZ > SafeZ Then
 SafeZ = CurrentZ
 End If
-If SafeZ <= ApproachZ Then
-MsgBox "系统安全Z不高于对刀高度。请把安全Z设成Z轴最高点的机械坐标。"
-Code "M30"
-Else
 If CurrentZ < SafeZ Then
 Code "G00 G53 Z" & SafeZ
 While IsMoving()
@@ -39,21 +35,42 @@ End If
 Code "G00 G53 X" & SetterX & " Y" & SetterY
 While IsMoving()
 Wend
-Code "G00 G53 Z" & ApproachZ
+StartZ = GetOemDro(85)
+Drop = StartZ - ZBottom - 0.5
+If Drop < 5 Then
+MsgBox "安全高度太低，向下的探测距离不够。"
+Code "F" & FeedCurrent
+Code "M30"
+Else
+Code "G91"
+Code "G31 Z-" & Format(Drop, "0.00") & " F" & FastFeed
 While IsMoving()
 Wend
-StartZ = GetOemDro(85)
+Code "G90"
+Travel = Abs(GetOemDro(85) - StartZ)
+If Travel > Drop - 0.5 Then
+Code "F" & FeedCurrent
+Code "G00 G53 Z" & SafeZ
+While IsMoving()
+Wend
+MsgBox "没有碰到固定对刀块，程序已停止。"
+Code "M30"
+Else
 Code "G91"
-Code "G31 Z-" & ProbeDrop & " F" & ProbeFeed
+Code "G00 Z3"
+While IsMoving()
+Wend
+RetractZ = GetOemDro(85)
+Code "G31 Z-6 F" & SlowFeed
 While IsMoving()
 Wend
 Code "G90"
 Code "F" & FeedCurrent
-Travel = Abs(GetOemDro(85) - StartZ)
+SlowTravel = Abs(GetOemDro(85) - RetractZ)
 Code "G00 G53 Z" & SafeZ
 While IsMoving()
 Wend
-If Travel > ProbeDrop - 0.5 Then
+If SlowTravel > 5.5 Then
 MsgBox "没有碰到固定对刀块，程序已停止。"
 Code "M30"
 Else
@@ -61,6 +78,7 @@ HitMachineZ = GetVar(2002) + GetOemDro(32)
 ToolLength = HitMachineZ - RefZ
 Call SetOemDro(42, ToolLength)
 Code "G43 H" & GetSelectedTool()
+End If
 End If
 End If
 End If
