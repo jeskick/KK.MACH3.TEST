@@ -1,9 +1,9 @@
 ' 记录基准刀。第一把刀的刀长保持 0，并已在工件表面把 G54 的 Z 对成 0。
 ' 在 MDI 执行一次 M105。对刀块不移动、基准刀不更换，就不用再执行。
-SafeZ = -5
-SetterX = -30
-SetterY = -20
-ApproachZ = -40
+SafeZ = 15.780
+SetterX = 145.875
+SetterY = -161.136
+ApproachZ = 15.780
 ProbeDrop = 20
 ProbeFeed = 60
 

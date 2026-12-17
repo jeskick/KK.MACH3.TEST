@@ -1,9 +1,9 @@
 ' 换好刀并按下循环启动后执行。自动到固定对刀块探测，把刀长差写入当前刀具。
 ' 坐标都是回零之后的机械坐标。ProbeDrop 是从接近高度向下寻找的距离。
-SafeZ = -5
-SetterX = -30
-SetterY = -20
-ApproachZ = -40
+SafeZ = 15.780
+SetterX = 145.875
+SetterY = -161.136
+ApproachZ = 15.780
 ProbeDrop = 20
 ProbeFeed = 60
 
