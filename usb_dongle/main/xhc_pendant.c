@@ -554,8 +554,8 @@ static uint32_t macro_until;
 
 static bool macro_oneshot(uint8_t btn)
 {
-    /* 对刀和回工件零点按住不能连发，否则宏会重入。 */
-    return btn == 0x06 || btn == 0x07 || btn == 0x09 || btn == 0x0A || btn == 0x0D || btn == 0x10;
+    /* 清零、对刀、回零按住不能连发，否则宏会重入。 */
+    return btn == 0x06 || btn == 0x07 || btn == 0x08 || btn == 0x09 || btn == 0x0A || btn == 0x0D || btn == 0x10;
 }
 
 static uint8_t pulse_macro(uint8_t btn)

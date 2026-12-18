@@ -462,7 +462,7 @@ static void read_controls(void)
         {PIN_KEY3, 0x03, "START"},
         {PIN_KEY4, 0x04, "FEED+"},
         {PIN_KEY5, 0x05, "FEED-"},
-        {PIN_KEY6, 0x00, "----"},
+        {PIN_KEY6, 0x08, "HOME"},
         {PIN_KEY7, 0x00, "----"},
         {PIN_KEY8, 0x0A, "GO ZERO"},
     };
