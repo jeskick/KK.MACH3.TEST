@@ -1,7 +1,8 @@
+Call SetUserDRO(1100, 0)
 If GetOEMLED(0) = 1 Then
 MsgBox "Mach3 还在复位，浮动对刀没有执行。没接控制卡时会一直停在复位。接到机床后先按 Reset。"
 Else
-' 只做一次浮动对刀。碰到后把工件 Z 设成对刀块高度，不去固定对刀块。
+' 只做一次浮动对刀。成功时把 1100 设成 1，供 M931 接着去固定点。
 Plate = GetUserDRO(1001)
 If Plate < 0 Then
 MsgBox "对刀块高度不能是负数。"
@@ -29,6 +30,7 @@ Code "G0 Z" & StartZ
 Else
 Call SetDro(2, Plate)
 Code "G0 Z" & (Plate + 10)
+Call SetUserDRO(1100, 1)
 End If
 End If
 End If
