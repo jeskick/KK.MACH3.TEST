@@ -678,9 +678,10 @@ static const struct {
     uint8_t code;
     const char *name;
 } nav_menu[] = {
+    {0x0D, "FLOAT"},
+    {0x10, "BASE"},
+    {0x0A, "GO ZERO"},
     {0x0B, "SPINDLE"},
-    {0x0D, "PROBE Z"},
-    {0x0A, "WORK 0"},
     {0x08, "HOME"},
     {0x00, "CENTER"},
 };

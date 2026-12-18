@@ -601,10 +601,11 @@ static bool send_pendant_report(uint8_t axis, uint8_t step, uint8_t btn, int8_t 
         return false;
     }
     uint8_t random_byte = (uint8_t)(esp_random() & 0xFF);
-    /* 1 复位、2 停止、3 启动直接放在按键字节。其余功能插件只在修饰字节为 0x0C 时才执行。 */
+    /* 1 复位、2 停止、3 启动直接放在按键字节。0x10 也要放在按键字节，插件才把它当成自定义宏。
+     * 其余功能插件只在修饰字节为 0x0C 时才执行。 */
     uint8_t report_key = btn;
     uint8_t report_mod = 0;
-    if (btn >= 0x04) {
+    if (btn >= 0x04 && btn != 0x10) {
         report_key = 0x0C;
         report_mod = btn;
     }
