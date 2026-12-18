@@ -4,10 +4,10 @@ SetterY = GetUserDRO(1003)
 Dim RefLine
 ChDir "C:\Mach3"
 If SetterX = 0 And SetterY = 0 Then
-MsgBox "请先在界面填好 X、Y。Z 不用填。"
+Message "请先在界面填好 X、Y。Z 不用填。"
 Code "M30"
 ElseIf Dir("ToolSetterRef.txt") = "" Then
-MsgBox "还没有固定对刀基准。基准刀在工件上浮动对刀之后，再执行一次 M105。"
+Message "还没有固定对刀基准。先做一次基准固定对刀。"
 Code "M30"
 Else
 Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
@@ -16,7 +16,7 @@ Close #1
 RefZ = Val(RefLine)
 Call SetUserDRO(1102, 1)
 If RunScript("macros\Mach3Mill\M106") < 0 Then
-MsgBox "没有找到固定对刀宏。"
+Message "没有找到固定对刀宏。"
 Code "M30"
 Else
 If GetUserDRO(1100) = 1 Then

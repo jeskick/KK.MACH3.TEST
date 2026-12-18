@@ -1,11 +1,11 @@
 Call SetUserDRO(1100, 0)
 If GetOEMLED(0) = 1 Then
-MsgBox "Mach3 还在复位，浮动对刀没有执行。没接控制卡时会一直停在复位。接到机床后先按 Reset。"
+Message "还在复位，浮动对刀没有执行。先按 Reset。"
 Else
 ' 只做一次浮动对刀。成功时把 1100 设成 1，供 M931 接着去固定点。
 Plate = GetUserDRO(1001)
 If Plate < 0 Then
-MsgBox "对刀块高度不能是负数。"
+Message "对刀块高度不能是负数。"
 Else
 If Plate = 0 Then
 Plate = 19.4
@@ -23,10 +23,12 @@ Code "G90"
 Code "F" & FeedCurrent
 Travel = Abs(GetOemDro(802) - StartZ)
 If Travel < 0.05 Then
-MsgBox "主轴没有下移，工件 Z 没有改。先按 Reset。没接控制卡时不能对刀。"
+Message "主轴没有下移，工件 Z 没有改。先按 Reset。"
 ElseIf Travel > 19.5 Then
-MsgBox "没有碰到浮动对刀块。把刀移到块上方 20 毫米以内再试。"
 Code "G0 Z" & StartZ
+While IsMoving()
+Wend
+Message "没有碰到浮动对刀块。把刀移到块上方 20 毫米以内再试。"
 Else
 Call SetDro(2, Plate)
 Code "G0 Z" & (Plate + 10)

@@ -8,7 +8,7 @@ StopProgram = GetUserDRO(1102)
 SetterX = GetUserDRO(1002)
 SetterY = GetUserDRO(1003)
 If SetterX = 0 And SetterY = 0 Then
-MsgBox "请先在界面填好 X、Y。Z 不用填。"
+Message "请先在界面填好 X、Y。Z 不用填。"
 If StopProgram = 1 Then
 Code "M30"
 End If
@@ -35,8 +35,8 @@ Wend
 StartZ = GetOemDro(85)
 Drop = StartZ - ZBottom - 0.5
 If Drop < 5 Then
-MsgBox "安全高度太低，向下的探测距离不够。"
 Code "F" & FeedCurrent
+Message "安全高度太低，向下的探测距离不够。"
 If StopProgram = 1 Then
 Code "M30"
 End If
@@ -53,10 +53,10 @@ Code "G00 G53 Z" & SafeZ
 While IsMoving()
 Wend
 If StopProgram = 1 Then
-MsgBox "没有碰到固定对刀块，程序已停止。"
+Message "没有碰到固定对刀块，程序已停止。"
 Code "M30"
 Else
-MsgBox "没有碰到固定对刀块，基准没有保存。"
+Message "没有碰到固定对刀块，基准没有保存。"
 End If
 Else
 Code "G91"
@@ -75,10 +75,10 @@ While IsMoving()
 Wend
 If SlowTravel > 5.5 Then
 If StopProgram = 1 Then
-MsgBox "没有碰到固定对刀块，程序已停止。"
+Message "没有碰到固定对刀块，程序已停止。"
 Code "M30"
 Else
-MsgBox "没有碰到固定对刀块，基准没有保存。"
+Message "没有碰到固定对刀块，基准没有保存。"
 End If
 Else
 HitMachineZ = GetVar(2002) + GetOemDro(32)

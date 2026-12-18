@@ -1,13 +1,14 @@
 ' 到固定对刀器探测，把碰到时的机床 Z 存成基准。探测过程在 M106。
 Call SetUserDRO(1102, 0)
 If RunScript("macros\Mach3Mill\M106") < 0 Then
-MsgBox "没有找到固定对刀宏。"
+Message "没有找到固定对刀宏。"
 Else
 If GetUserDRO(1100) = 1 Then
 HitMachineZ = GetUserDRO(1101)
 Open "C:\Mach3\ToolSetterRef.txt" For Output As #1
 Print #1, HitMachineZ
 Close #1
-MsgBox "固定对刀基准已保存：" & HitMachineZ
+Saved = "固定对刀基准已保存：" & HitMachineZ
+Message Saved
 End If
 End If

@@ -1,10 +1,7 @@
 If RunScript("macros\Mach3Mill\M932") < 0 Then
-MsgBox "没有找到浮动对刀宏。"
+Message "没有找到浮动对刀宏。"
 Else
 If GetUserDRO(1100) = 1 Then
-Answer = MsgBox("工件 Z 已设置。拿走浮动对刀块后点确定，去固定对刀块记基准。", 1)
-If Answer = 1 Then
 Code "M105"
-End If
 End If
 End If
