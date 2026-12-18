@@ -548,6 +548,50 @@ static void commit_jog_step(int8_t delta, uint8_t axis)
     jog_stable_ms = jog_ms;
 }
 
+static uint8_t macro_btn;
+static uint8_t macro_phase;
+static uint32_t macro_until;
+
+static bool macro_oneshot(uint8_t btn)
+{
+    /* 对刀和回工件零点按住不能连发，否则宏会重入。 */
+    return btn == 0x0A || btn == 0x0D || btn == 0x10;
+}
+
+static uint8_t pulse_macro(uint8_t btn)
+{
+    if (!macro_oneshot(btn)) {
+        if (btn == 0) {
+            macro_phase = 0;
+            macro_btn = 0;
+            macro_until = 0;
+        }
+        return btn;
+    }
+    if (macro_phase == 0 || macro_btn != btn) {
+        macro_phase = 1;
+        macro_btn = btn;
+        macro_until = 0;
+    }
+    if (macro_phase == 1) {
+        return btn;
+    }
+    return 0;
+}
+
+static void note_macro_sent(uint8_t reported)
+{
+    if (macro_phase != 1 || reported != macro_btn) {
+        return;
+    }
+    uint32_t now = now_ms();
+    if (macro_until == 0) {
+        macro_until = now + 80;
+    } else if ((int32_t)(macro_until - now) <= 0) {
+        macro_phase = 2;
+    }
+}
+
 static uint8_t pulse_reset(uint8_t btn, uint8_t estop)
 {
     if (!estop) {
@@ -672,10 +716,11 @@ void app_main(void)
         if (have_last && (last_flags & 0x40) != 0) {
             reset_led_ms = now;
         }
-        uint8_t eff_btn = pulse_reset(btn, estop);
+        uint8_t eff_btn = pulse_macro(pulse_reset(btn, estop));
         int8_t delta = peek_jog_step(axis, step, estop);
         bool reset_release = (estop_phase == 1 && estop_until != 0 && (int32_t)(estop_until - now) <= 0) ||
-                             (reset_phase == 1 && reset_until != 0 && (int32_t)(reset_until - now) <= 0);
+                             (reset_phase == 1 && reset_until != 0 && (int32_t)(reset_until - now) <= 0) ||
+                             (macro_phase == 1 && macro_until != 0 && (int32_t)(macro_until - now) <= 0);
         static int8_t hid_delta;
         /* 同一个方向每 50 ms 续一次，手轮不停机床就连续走。方向变成 0 时马上送 0，插件才会松开。 */
         bool jog_refresh = delta != 0 && (hid_delta != delta || (uint32_t)(now - jog_ms) >= 50);
@@ -688,6 +733,7 @@ void app_main(void)
                 commit_jog_step(delta, axis);
             }
             note_reset_sent(eff_btn);
+            note_macro_sent(eff_btn);
             hid_axis = axis;
             hid_step = step;
             hid_btn = eff_btn;
