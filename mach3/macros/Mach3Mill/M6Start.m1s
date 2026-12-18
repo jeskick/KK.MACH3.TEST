@@ -1,26 +1,5 @@
-' 换刀前执行。主轴停，先抬到系统安全Z，再走到换刀位置。
-' 当前已经更高就不下降。换刀点还是占位，测好后改这里的两个数。
-ChangeX = -100
-ChangeY = -80
-
+' 换刀前执行。停主轴，停在原地。不抬 Z，也不去换刀点。
 SetCurrentTool(GetSelectedTool())
 Code "M5"
 Code "G49"
-If IsSafeZ() = 1 Then
-SafeZ = GetSafeZ()
-Else
-SafeZ = 0
-End If
-CurrentZ = GetOemDro(85)
-If CurrentZ > SafeZ Then
-SafeZ = CurrentZ
-End If
-If CurrentZ < SafeZ Then
-Code "G00 G53 Z" & SafeZ
-While IsMoving()
-Wend
-End If
-Code "G00 G53 X" & ChangeX & " Y" & ChangeY
-While IsMoving()
-Wend
-MsgBox "已到换刀位置。换上刀具后按循环开始，机床会去固定对刀块测量刀长。"
+MsgBox "主轴已停。换上刀具后按循环开始，机床会去固定对刀块测量刀长。"
