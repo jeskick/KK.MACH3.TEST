@@ -1,5 +1,11 @@
-' 换刀前执行。停主轴，停在原地。不抬 Z，也不去换刀点。
-SetCurrentTool(GetSelectedTool())
+tool = GetSelectedTool()
+SetCurrentTool(tool)
 Code "M5"
-Code "G49"
-MsgBox "主轴已停。换上刀具后按循环开始，机床会去固定对刀块测量刀长。"
+If IsSafeZ() = 1 Then
+SafeZ = GetSafeZ()
+If SafeZ < 0 Then
+GotoSafeZ()
+While IsMoving()
+Wend
+End If
+End If
