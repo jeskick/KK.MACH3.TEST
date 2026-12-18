@@ -5,10 +5,11 @@ SlowFeed = 60
 SetterX = GetUserDRO(1002)
 SetterY = GetUserDRO(1003)
 Dim RefLine
+ChDir "C:\Mach3"
 If SetterX = 0 And SetterY = 0 Then
 MsgBox "请先在界面填好 X、Y。Z 不用填。"
 Code "M30"
-ElseIf Dir("C:\Mach3\ToolSetterRef.txt") = "" Then
+ElseIf Dir("ToolSetterRef.txt") = "" Then
 MsgBox "还没有固定对刀基准。基准刀在工件上浮动对刀之后，再执行一次 M105。"
 Code "M30"
 Else
