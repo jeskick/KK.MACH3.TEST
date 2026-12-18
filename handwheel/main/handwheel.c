@@ -462,13 +462,16 @@ static void read_controls(void)
         {PIN_KEY3, 0x03, "START"},
         {PIN_KEY4, 0x04, "FEED+"},
         {PIN_KEY5, 0x05, "FEED-"},
-        {PIN_KEY6, 0x0D, "FLOAT"},
-        {PIN_KEY7, 0x10, "BASE"},
+        {PIN_KEY6, 0x00, "----"},
+        {PIN_KEY7, 0x00, "----"},
         {PIN_KEY8, 0x0A, "GO ZERO"},
     };
     uint8_t raw = 0;
     const char *raw_name = "----";
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if (keys[i].code == 0) {
+            continue;
+        }
         if (gpio_get_level(keys[i].pin) == 0) {
             raw = keys[i].code;
             raw_name = keys[i].name;
@@ -678,6 +681,11 @@ static const struct {
     uint8_t code;
     const char *name;
 } nav_menu[] = {
+    {0x06, "ZERO X"},
+    {0x07, "ZERO Y"},
+    {0x09, "ZERO Z"},
+    {0x0D, "FLOAT"},
+    {0x10, "BASE"},
     {0x0B, "SPINDLE"},
     {0x08, "HOME"},
     {0x00, "CENTER"},

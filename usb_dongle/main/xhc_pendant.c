@@ -555,7 +555,7 @@ static uint32_t macro_until;
 static bool macro_oneshot(uint8_t btn)
 {
     /* 对刀和回工件零点按住不能连发，否则宏会重入。 */
-    return btn == 0x0A || btn == 0x0D || btn == 0x10;
+    return btn == 0x06 || btn == 0x07 || btn == 0x09 || btn == 0x0A || btn == 0x0D || btn == 0x10;
 }
 
 static uint8_t pulse_macro(uint8_t btn)
@@ -649,7 +649,8 @@ static bool send_pendant_report(uint8_t axis, uint8_t step, uint8_t btn, int8_t 
      * 其余功能插件只在修饰字节为 0x0C 时才执行。 */
     uint8_t report_key = btn;
     uint8_t report_mod = 0;
-    if (btn >= 0x04 && btn != 0x10) {
+    /* 0x06/0x07/0x09/0x10 放在按键字节，插件才按自定义宏执行。 */
+    if (btn >= 0x04 && btn != 0x06 && btn != 0x07 && btn != 0x09 && btn != 0x10) {
         report_key = 0x0C;
         report_mod = btn;
     }
