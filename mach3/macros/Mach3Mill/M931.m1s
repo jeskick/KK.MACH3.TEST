@@ -1,5 +1,5 @@
 ' 浮动对刀块放在工件上。对刀块高度默认 19.4，可在界面上改。
-' 碰到后把工件 Z 设成这个厚度，再询问是否去固定对刀块记基准。
+' 碰到后把工件 Z 设成这个厚度，再抬刀。系统消息提示拿走浮动对刀块。
 Plate = GetUserDRO(1001)
 If Plate < 0 Then
 MsgBox "对刀块高度不能是负数。"
@@ -25,9 +25,6 @@ Code "G0 Z" & StartZ
 Else
 Call SetDro(2, Plate)
 Code "G0 Z" & (Plate + 10)
-Answer = MsgBox("工件 Z 已设置。拿走浮动对刀块后点确定，去固定对刀块记基准。", 1)
-If Answer = 1 Then
-Code "M105"
-End If
+Message "工件 Z 已设置。拿走浮动对刀块。"
 End If
 End If
