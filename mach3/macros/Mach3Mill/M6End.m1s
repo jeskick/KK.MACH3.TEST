@@ -3,7 +3,7 @@ Declare Function HoldGcodeLine Lib "C:\Mach3\GcodeLineHold.dll" (ByVal LineNo As
 Declare Function ReleaseGcodeLine Lib "C:\Mach3\GcodeLineHold.dll" () As Long
 Held = HoldGcodeLine(0)
 Message "»»µ¶¶Ôµ¶¿ªÊ¼"
-ZBottom = -100
+ZBottom = -108
 FastFeed = 300
 SlowFeed = 60
 SetterX = GetUserDRO(1002)
@@ -69,8 +69,7 @@ While IsMoving()
 Sleep(100)
 Wend
 Code "G90"
-Travel = Abs(GetOemDro(85) - StartZ)
-If Travel > Drop - 0.5 Then
+If GetOemDro(85) <= ZBottom + 0.8 Then
 Code "F" & FeedCurrent
 Code "G00 G53 Z" & SafeZ
 While IsMoving()

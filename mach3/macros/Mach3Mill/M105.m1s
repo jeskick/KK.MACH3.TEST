@@ -1,6 +1,6 @@
 ' 只用界面上的固定对刀器 X、Y。从安全高度快速下探，碰到后抬起再慢速测一次。
 ' 不改变工件坐标。刀长不同也会自己探到，不用填 Z。
-ZBottom = -100
+ZBottom = -108
 FastFeed = 300
 SlowFeed = 60
 SetterX = GetUserDRO(1002)
@@ -48,8 +48,7 @@ While IsMoving()
 Sleep(100)
 Wend
 Code "G90"
-Travel = Abs(GetOemDro(85) - StartZ)
-If Travel > Drop - 0.5 Then
+If GetOemDro(85) <= ZBottom + 0.8 Then
 Code "F" & FeedCurrent
 Code "G00 G53 Z" & SafeZ
 While IsMoving()
