@@ -10,6 +10,8 @@ MsgBox "请先在界面填好 X、Y。Z 不用填。"
 Else
 FeedCurrent = GetOemDRO(818)
 Code "G49"
+Call SetOemDro(42, 0)
+Call SetToolParam(GetSelectedTool(), 2, 0)
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
 Else
@@ -59,6 +61,7 @@ Wend
 Code "G90"
 Code "F" & FeedCurrent
 SlowTravel = Abs(GetOemDro(85) - RetractZ)
+HitMachineZ = GetOemDro(85)
 Code "G00 G53 Z" & SafeZ
 While IsMoving()
 Wend
@@ -66,7 +69,6 @@ If SlowTravel > 5.5 Then
 MsgBox "没有碰到固定对刀块，基准没有保存。"
 
 Else
-HitMachineZ = GetVar(2002) + GetOemDro(32)
 Open "C:\Mach3\ToolSetterRef.txt" For Output As #1
 Print #1, HitMachineZ
 Close #1

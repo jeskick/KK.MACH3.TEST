@@ -23,6 +23,7 @@ On Error GoTo 0
 RefZ = Val(RefLine)
 FeedCurrent = GetOemDRO(818)
 Code "G49"
+Call SetOemDro(42, 0)
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
 Else
@@ -72,6 +73,7 @@ Wend
 Code "G90"
 Code "F" & FeedCurrent
 SlowTravel = Abs(GetOemDro(85) - RetractZ)
+HitMachineZ = GetOemDro(85)
 Code "G00 G53 Z" & SafeZ
 While IsMoving()
 Wend
@@ -79,10 +81,10 @@ If SlowTravel > 5.5 Then
 MsgBox "没有碰到固定对刀块，程序已停止。"
 Code "M30"
 Else
-HitMachineZ = GetVar(2002) + GetOemDro(32)
 ToolLength = HitMachineZ - RefZ
 Call SetOemDro(42, ToolLength)
 Call SetToolParam(GetSelectedTool(), 2, ToolLength)
+Message "刀长差 " & Format(ToolLength, "0.000")
 Code "G43 H" & GetSelectedTool()
 End If
 End If
