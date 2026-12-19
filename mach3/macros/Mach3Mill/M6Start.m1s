@@ -4,8 +4,10 @@ Code "M5"
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
 If SafeZ < 0 Then
-GotoSafeZ()
+Code "G0 G53 Z" & SafeZ
+Sleep(100)
 While IsMoving()
+Sleep(100)
 Wend
 End If
 End If
