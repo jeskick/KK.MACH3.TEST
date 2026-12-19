@@ -183,8 +183,8 @@ endp
     ;  Note: You can define up to 49 "Homing Lines" seperated by ";"
     ;  Note: Only use ";" if using more then 1 "Homing Line"
     ;  Note: Define string as empty '' to ignore Specific Homing Definition
-    sHomestrbegin         = ''                           ; Mach3: system safe Z is written as G0 G53 Z-10
-    sHomestrtc            = ''                           ; Mach3: system safe Z is written as G0 G53 Z-10
+    sHomestrbegin         = ''                           ; Mach3: system safe Z is M107, which reads the current Safe Z
+    sHomestrtc            = ''                           ; Mach3: system safe Z is M107, which reads the current Safe Z
     sHomestrend           = ''                           ; Mach3: no G28 return to machine home
     sHomestrstpsame       = ''                           ; Mach3: no G28 on M00
     sHomestrstpdiff       = ''                           ; Mach3: no G28 on M00
@@ -830,8 +830,8 @@ endp
 endp
 
 @usr_system_safe_z
-    ; Machine coordinate Z-10. XY travel and tool change stay at this height.
-    {nb, 'G0 G53 Z-10.000 '}
+    ; M107 moves to the Safe Z currently set in Mach3.
+    {nb, 'M107 '}
 endp
 
 @usr_heightcomp_on

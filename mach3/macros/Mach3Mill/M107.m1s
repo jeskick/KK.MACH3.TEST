@@ -1,0 +1,9 @@
+' 走到配置里的系统安全高度。高度改了，这里跟着变。
+If IsSafeZ() = 1 Then
+GotoSafeZ()
+While IsMoving()
+Wend
+Else
+Message "系统安全高度没有打开，程序已停止。"
+Code "M30"
+End If
