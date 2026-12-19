@@ -24,6 +24,10 @@ On Error GoTo 0
 RefZ = Val(RefLine)
 FeedCurrent = GetOemDRO(818)
 Code "G49"
+Sleep(100)
+While IsMoving()
+Sleep(100)
+Wend
 Call SetOemDro(42, 0)
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
@@ -36,11 +40,15 @@ SafeZ = CurrentZ
 End If
 If CurrentZ < SafeZ Then
 Code "G00 G53 Z" & SafeZ
+Sleep(100)
 While IsMoving()
+Sleep(100)
 Wend
 End If
 Code "G00 G53 X" & SetterX & " Y" & SetterY
+Sleep(100)
 While IsMoving()
+Sleep(100)
 Wend
 StartZ = GetOemDro(85)
 Drop = StartZ - ZBottom - 0.5
@@ -52,6 +60,7 @@ Else
 Code "G91"
 Code "G31 Z-" & Format(Drop, "0.00") & " F" & FastFeed
 While IsMoving()
+Sleep(100)
 Wend
 Code "G90"
 Travel = Abs(GetOemDro(85) - StartZ)
@@ -59,6 +68,7 @@ If Travel > Drop - 0.5 Then
 Code "F" & FeedCurrent
 Code "G00 G53 Z" & SafeZ
 While IsMoving()
+Sleep(100)
 Wend
 MsgBox "没有碰到固定对刀块，程序已停止。"
 Code "M30"
@@ -66,10 +76,12 @@ Else
 Code "G91"
 Code "G00 Z3"
 While IsMoving()
+Sleep(100)
 Wend
 RetractZ = GetOemDro(85)
 Code "G31 Z-6 F" & SlowFeed
 While IsMoving()
+Sleep(100)
 Wend
 Code "G90"
 Code "F" & FeedCurrent
@@ -77,6 +89,7 @@ SlowTravel = Abs(GetOemDro(85) - RetractZ)
 HitMachineZ = GetOemDro(85)
 Code "G00 G53 Z" & SafeZ
 While IsMoving()
+Sleep(100)
 Wend
 If SlowTravel > 5.5 Then
 MsgBox "没有碰到固定对刀块，程序已停止。"

@@ -1,6 +1,11 @@
 tool = GetSelectedTool()
 SetCurrentTool(tool)
 Code "M5"
+Code "G49"
+Sleep(100)
+While IsMoving()
+Sleep(100)
+Wend
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
 If SafeZ < 0 Then

@@ -1,12 +1,19 @@
-' 走到配置里的系统安全高度。高度改了，这里跟着变。
+' 走到配置里的系统安全高度。先取消刀长，否则 G53 会把 Z 顶向限位。
 If IsSafeZ() <> 1 Then
 Message "系统安全高度没有打开，程序已停止。"
 Code "M30"
 Else
+ToolNow = GetSelectedTool()
+Code "G49"
+Sleep(100)
+While IsMoving()
+Sleep(100)
+Wend
 SafeZ = GetSafeZ()
 Code "G0 G53 Z" & SafeZ
 Sleep(100)
 While IsMoving()
 Sleep(100)
 Wend
+Code "G43 H" & ToolNow
 End If
