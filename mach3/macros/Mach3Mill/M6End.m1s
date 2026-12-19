@@ -1,5 +1,11 @@
 ' 换好刀并按下循环开始后执行。只读固定对刀器 X、Y。从安全高度快速下探，再慢速测一次。
 Message "换刀对刀开始"
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
+End If
+End If
 ZBottom = -100
 FastFeed = 300
 SlowFeed = 60
@@ -28,6 +34,12 @@ Sleep(100)
 While IsMoving()
 Sleep(100)
 Wend
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
+End If
+End If
 Call SetOemDro(42, 0)
 If IsSafeZ() = 1 Then
 SafeZ = GetSafeZ()
@@ -44,12 +56,24 @@ Sleep(100)
 While IsMoving()
 Sleep(100)
 Wend
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
+End If
+End If
 End If
 Code "G00 G53 X" & SetterX & " Y" & SetterY
 Sleep(100)
 While IsMoving()
 Sleep(100)
 Wend
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
+End If
+End If
 StartZ = GetOemDro(85)
 Drop = StartZ - ZBottom - 0.5
 If Drop < 5 Then
@@ -62,6 +86,12 @@ Code "G31 Z-" & Format(Drop, "0.00") & " F" & FastFeed
 While IsMoving()
 Sleep(100)
 Wend
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
+End If
+End If
 Code "G90"
 Travel = Abs(GetOemDro(85) - StartZ)
 If Travel > Drop - 0.5 Then
@@ -70,6 +100,12 @@ Code "G00 G53 Z" & SafeZ
 While IsMoving()
 Sleep(100)
 Wend
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
+End If
+End If
 MsgBox "没有碰到固定对刀块，程序已停止。"
 Code "M30"
 Else
@@ -78,11 +114,23 @@ Code "G00 Z3"
 While IsMoving()
 Sleep(100)
 Wend
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
+End If
+End If
 RetractZ = GetOemDro(85)
 Code "G31 Z-6 F" & SlowFeed
 While IsMoving()
 Sleep(100)
 Wend
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
+End If
+End If
 Code "G90"
 Code "F" & FeedCurrent
 SlowTravel = Abs(GetOemDro(85) - RetractZ)
@@ -91,6 +139,12 @@ Code "G00 G53 Z" & SafeZ
 While IsMoving()
 Sleep(100)
 Wend
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
+End If
+End If
 If SlowTravel > 5.5 Then
 MsgBox "没有碰到固定对刀块，程序已停止。"
 Code "M30"
@@ -103,5 +157,11 @@ Code "G43 H" & GetSelectedTool()
 End If
 End If
 End If
+End If
+End If
+SavedLine = GetVar(1901)
+If SavedLine > 0 Then
+If GetOemDRO(816) < 1 Then
+Call SetOemDRO(816, SavedLine)
 End If
 End If
