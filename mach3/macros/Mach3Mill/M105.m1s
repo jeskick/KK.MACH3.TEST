@@ -1,14 +1,77 @@
-' 到固定对刀器探测，把碰到时的机床 Z 存成基准。探测过程在 M106。
-Call SetUserDRO(1102, 0)
-If RunScript("macros\Mach3Mill\M106") < 0 Then
-Message "没有找到固定对刀宏。"
+' 只用界面上的固定对刀器 X、Y。从安全高度快速下探，碰到后抬起再慢速测一次。
+' 不改变工件坐标。刀长不同也会自己探到，不用填 Z。
+ZBottom = -100
+FastFeed = 300
+SlowFeed = 60
+SetterX = GetUserDRO(1002)
+SetterY = GetUserDRO(1003)
+If SetterX = 0 And SetterY = 0 Then
+MsgBox "请先在界面填好 X、Y。Z 不用填。"
 Else
-If GetUserDRO(1100) = 1 Then
-HitMachineZ = GetUserDRO(1101)
+FeedCurrent = GetOemDRO(818)
+Code "G49"
+If IsSafeZ() = 1 Then
+SafeZ = GetSafeZ()
+Else
+SafeZ = 0
+End If
+CurrentZ = GetOemDro(85)
+If CurrentZ > SafeZ Then
+SafeZ = CurrentZ
+End If
+If CurrentZ < SafeZ Then
+Code "G00 G53 Z" & SafeZ
+While IsMoving()
+Wend
+End If
+Code "G00 G53 X" & SetterX & " Y" & SetterY
+While IsMoving()
+Wend
+StartZ = GetOemDro(85)
+Drop = StartZ - ZBottom - 0.5
+If Drop < 5 Then
+MsgBox "安全高度太低，向下的探测距离不够。"
+Code "F" & FeedCurrent
+
+Else
+Code "G91"
+Code "G31 Z-" & Format(Drop, "0.00") & " F" & FastFeed
+While IsMoving()
+Wend
+Code "G90"
+Travel = Abs(GetOemDro(85) - StartZ)
+If Travel > Drop - 0.5 Then
+Code "F" & FeedCurrent
+Code "G00 G53 Z" & SafeZ
+While IsMoving()
+Wend
+MsgBox "没有碰到固定对刀块，基准没有保存。"
+
+Else
+Code "G91"
+Code "G00 Z3"
+While IsMoving()
+Wend
+RetractZ = GetOemDro(85)
+Code "G31 Z-6 F" & SlowFeed
+While IsMoving()
+Wend
+Code "G90"
+Code "F" & FeedCurrent
+SlowTravel = Abs(GetOemDro(85) - RetractZ)
+Code "G00 G53 Z" & SafeZ
+While IsMoving()
+Wend
+If SlowTravel > 5.5 Then
+MsgBox "没有碰到固定对刀块，基准没有保存。"
+
+Else
+HitMachineZ = GetVar(2002) + GetOemDro(32)
 Open "C:\Mach3\ToolSetterRef.txt" For Output As #1
 Print #1, HitMachineZ
 Close #1
-Saved = "固定对刀基准已保存：" & HitMachineZ
-Message Saved
+MsgBox "固定对刀基准已保存：" & HitMachineZ
+End If
+End If
 End If
 End If
