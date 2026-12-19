@@ -29,6 +29,7 @@ function Copy-In([string]$rel) {
 Copy-In 'Mach3Mill.xml'
 Copy-In 'KK.set'
 Copy-In 'PlugIns\ShuttlePro.dll'
+Copy-In 'GcodeLineHold.dll'
 
 Get-ChildItem -LiteralPath (Join-Path $src 'Bitmaps\MillBitmaps') -File | ForEach-Object {
     $rel = 'Bitmaps\MillBitmaps\' + $_.Name

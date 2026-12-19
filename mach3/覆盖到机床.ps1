@@ -29,6 +29,7 @@ if (Test-Path -LiteralPath $oldScreen) {
     Write-Output '已删除 1024.set'
 }
 Copy-Out 'PlugIns\ShuttlePro.dll'
+Copy-Out 'GcodeLineHold.dll'
 
 Get-ChildItem -LiteralPath (Join-Path $root 'Bitmaps\MillBitmaps') -File | ForEach-Object {
     Copy-Out ('Bitmaps\MillBitmaps\' + $_.Name)

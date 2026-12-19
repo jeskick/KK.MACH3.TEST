@@ -1,8 +1,6 @@
-' 换刀一开始先记下当前行。宏里的 Code 会让代码窗口回到第 0 行。
-LineNow = GetOemDRO(816)
-If LineNow > 0 Then
-SetVar 1901, LineNow
-End If
+' 换刀一开始按住代码窗口的当前行。宏里的 Code 会把内部行号清成 0，窗口跟着回到文件开头。
+Declare Function HoldGcodeLine Lib "C:\Mach3\GcodeLineHold.dll" (ByVal LineNo As Long) As Long
+Held = HoldGcodeLine(0)
 tool = GetSelectedTool()
 SetCurrentTool(tool)
 Code "M5"
@@ -19,12 +17,5 @@ Sleep(100)
 While IsMoving()
 Sleep(100)
 Wend
-End If
-End If
-' 暂停等待循环开始前，把窗口放回换刀这一行。
-SavedLine = GetVar(1901)
-If SavedLine > 0 Then
-If GetOemDRO(816) < 1 Then
-Call SetOemDRO(816, SavedLine)
 End If
 End If
