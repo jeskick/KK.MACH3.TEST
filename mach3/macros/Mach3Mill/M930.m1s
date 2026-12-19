@@ -1,4 +1,4 @@
-' 只做一次浮动对刀。碰到后把工件 Z 设成对刀块厚度，再抬高 10 毫米。
+' 只做一次浮动对刀。碰到后把工件 Z 设成对刀块厚度，再向上抬离对刀块。
 Plate = GetUserDRO(1001)
 If Plate < 0 Then
 MsgBox "对刀块高度不能是负数。"
@@ -13,16 +13,29 @@ Call SetOemDro(42, 0)
 StartZ = GetOemDro(802)
 Code "G91"
 Code "G31 Z-20 F60"
+Sleep 100
 While IsMoving()
+Sleep 50
+Wend
+Travel = Abs(GetOemDro(802) - StartZ)
+If Travel > 19.5 Then
+Code "G90"
+Code "F" & FeedCurrent
+MsgBox "没有碰到浮动对刀块。把刀移到块上方 20 毫米以内再试。"
+Code "G0 Z" & StartZ
+Sleep 100
+While IsMoving()
+Sleep 50
+Wend
+Else
+Call SetDro(2, Plate)
+Code "G91"
+Code "G0 Z10"
+Sleep 100
+While IsMoving()
+Sleep 50
 Wend
 Code "G90"
 Code "F" & FeedCurrent
-Travel = Abs(GetOemDro(802) - StartZ)
-If Travel > 19.5 Then
-MsgBox "没有碰到浮动对刀块。把刀移到块上方 20 毫米以内再试。"
-Code "G0 Z" & StartZ
-Else
-Call SetDro(2, Plate)
-Code "G0 Z" & (Plate + 10)
 End If
 End If
