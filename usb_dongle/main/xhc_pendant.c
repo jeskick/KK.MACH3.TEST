@@ -172,6 +172,8 @@ static bool wheel_seen;
 static int8_t wheel_sign;
 static uint32_t wheel_turn_ms;
 static uint8_t want_reverse;
+static uint8_t wheel_holdoff;
+static int8_t holdoff_dir;
 static portMUX_TYPE in_mux = portMUX_INITIALIZER_UNLOCKED;
 
 typedef struct __attribute__((packed)) {
@@ -220,15 +222,26 @@ static void link_recv(const esp_now_recv_info_t *info, const uint8_t *data, int 
         if (step != 0) {
             int8_t dir = step > 0 ? 1 : -1;
             uint32_t t = now_ms();
-            /* 刚往一边记上一格又马上退回来，是触点抖，不是手在反转。清掉方向，插件才会松开。 */
-            if (wheel_sign != 0 && dir != wheel_sign && (uint32_t)(t - wheel_turn_ms) <= 100) {
+            /* 反向第一格只停。旧方向后面再来的格一律丢掉，避免触点抖一下又按住点动。
+             * 反向再来一格，才换成新方向。 */
+            if (wheel_holdoff) {
+                if (dir == holdoff_dir) {
+                    wheel_holdoff = 0;
+                    wheel_sign = dir;
+                    want_reverse = 1;
+                    wheel_turn_ms = t;
+                } else {
+                    wheel_sign = 0;
+                    want_reverse = 0;
+                    wheel_turn_ms = t;
+                }
+            } else if (wheel_sign != 0 && dir != wheel_sign) {
+                wheel_holdoff = 1;
+                holdoff_dir = dir;
                 wheel_sign = 0;
                 want_reverse = 0;
                 wheel_turn_ms = t;
             } else {
-                if (wheel_sign != 0 && dir != wheel_sign) {
-                    want_reverse = 1;
-                }
                 wheel_sign = dir;
                 wheel_turn_ms = t;
             }
@@ -494,22 +507,37 @@ static int8_t peek_jog_step(uint8_t axis, uint8_t step, uint8_t estop)
     int8_t sign;
     uint32_t turned;
     uint8_t reverse;
+    uint8_t holdoff;
     taskENTER_CRITICAL(&in_mux);
     sign = wheel_sign;
     turned = wheel_turn_ms;
     reverse = want_reverse;
+    holdoff = wheel_holdoff;
     if (estop || axis == AXIS_OFF) {
         wheel_left = 0;
         wheel_sign = 0;
         want_reverse = 0;
+        wheel_holdoff = 0;
+        holdoff = 0;
     }
     taskEXIT_CRITICAL(&in_mux);
     if (estop || axis == AXIS_OFF) {
         jog_inflight = 0;
         return 0;
     }
-    bool turning = sign != 0 && (uint32_t)(now - turned) < 150;
-    if (!turning) {
+    bool turning = (uint32_t)(now - turned) < 150;
+    if (holdoff) {
+        taskENTER_CRITICAL(&in_mux);
+        wheel_sign = 0;
+        want_reverse = 0;
+        if (!turning) {
+            wheel_holdoff = 0;
+        }
+        taskEXIT_CRITICAL(&in_mux);
+        jog_inflight = 0;
+        return 0;
+    }
+    if (sign == 0 || !turning) {
         taskENTER_CRITICAL(&in_mux);
         wheel_sign = 0;
         want_reverse = 0;
