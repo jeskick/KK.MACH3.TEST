@@ -4,7 +4,8 @@
 /* Mach3 R3.043.066, image base 0x400000, no ASLR.
    The G-code window follows 0x6834dc. Code() copies engine+0x11bb10 into that
    line, and a macro leaves engine+0x11bb10 at 0, so the window jumps to the
-   start of the file. Writing OEM DRO 816 does not change either value. */
+   start of the file. Writing OEM DRO 816 does not change either value.
+   0x6834e0 is the file line Mach3 increments and resumes from. Do not write it. */
 
 static volatile LONG g_line = 0;
 static volatile LONG g_phase = 0; /* 1 = M6Start and the pause, 2 = M6End */
@@ -50,14 +51,10 @@ static LONG script_count(void)
 
 static void apply_line(LONG line)
 {
-    DWORD engine;
     if (line <= 0 || !mach3_ok())
         return;
+    /* Only the window line. 0x6834e0 is where the program continues after M6End. */
     *(volatile DWORD *)0x6834dc = (DWORD)line;
-    *(volatile DWORD *)0x6834e0 = (DWORD)line;
-    engine = engine_ptr();
-    if (engine)
-        *(volatile DWORD *)(engine + 0x11bb10) = (DWORD)line;
 }
 
 static void clear_hold(void)
