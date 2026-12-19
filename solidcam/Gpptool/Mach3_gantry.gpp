@@ -76,7 +76,7 @@ endp
     bHeightCompOffset     = true       ; Mach3: output H with the current tool number
     nHeightCompcode       = 43         ;0.70: Sets the code for activating Hieght Compensation (i.e. 43,56)
     cHoffset              = 'H'        ;0.70: Sets the Character(s) for Height Offset (i.e. H)
-    bHeightCompZsameLine  = true       ;0.70: True = Z outputs on same line with Height Compensation (i.e. G43 H1 Z1.0)	           
+    bHeightCompZsameLine  = false      ; Mach3: G43 Hn stays alone. Z drops only after XY is over the work
     bToolChangeAtEnd      = false      ; Mach3: do not tool-change again at M30
     bOutputToolMessage    = true       ;0.70: True = Outputs Tool Message at Tool Change	           
                
@@ -183,8 +183,8 @@ endp
     ;  Note: You can define up to 49 "Homing Lines" seperated by ";"
     ;  Note: Only use ";" if using more then 1 "Homing Line"
     ;  Note: Define string as empty '' to ignore Specific Homing Definition
-    sHomestrbegin         = ''                           ; Program Begin Homing Definition
-    sHomestrtc            = ''                           ; Tool Change Homing Definition
+    sHomestrbegin         = ''                           ; Mach3: system safe Z is written as G0 G53 Z-10
+    sHomestrtc            = ''                           ; Mach3: system safe Z is written as G0 G53 Z-10
     sHomestrend           = ''                           ; Mach3: no G28 return to machine home
     sHomestrstpsame       = ''                           ; Mach3: no G28 on M00
     sHomestrstpdiff       = ''                           ; Mach3: no G28 on M00
@@ -420,6 +420,7 @@ endp
         {nb, 'G91.1'}
         {nb, 'G94'}
     endif
+    call @usr_system_safe_z
     if sHomestrbegin ne ''
         sHomestr = sHomestrbegin
         call @usr_prep_home_axis
@@ -451,6 +452,7 @@ endp
         {nb}
         call @usr_spindle_mcode_output
     endif
+    call @usr_system_safe_z
     if sHomestrend ne ''
         sHomestr = sHomestrend
         call @usr_prep_home_axis
@@ -646,6 +648,7 @@ endp
             {nb}
             call @usr_spindle_mcode_output
         endif
+        call @usr_system_safe_z
         if sHomestrtc ne ''
             sHomestr = sHomestrtc
             call @usr_prep_home_axis
@@ -682,17 +685,25 @@ endp
 
 @usr_ct_toolchange
     ; Handle G/M code output to make tool change
-    if bTCSplit
+    ; First tool is already in the spindle after the setter probe. T without M6.
+    if first_tool
         {nb,cTCcodep'T'tool_number}
         if bOutputToolMessage
             {' 'cCb,tool_message,cCe}
         endif
-        {nb,cTCcodes}
     else
-        {nb,cTCcodep'T'tool_number' 'cTCcodes}
-        if bOutputToolMessage
-            {cCb,tool_message,cCe}
-        endif   
+        if bTCSplit
+            {nb,cTCcodep'T'tool_number}
+            if bOutputToolMessage
+                {' 'cCb,tool_message,cCe}
+            endif
+            {nb,cTCcodes}
+        else
+            {nb,cTCcodep'T'tool_number' 'cTCcodes}
+            if bOutputToolMessage
+                {cCb,tool_message,cCe}
+            endif   
+        endif
     endif
     if bToolPreselect
         if !last_tool
@@ -738,33 +749,26 @@ endp
             endif
         endw
     endif
-    if bCoolspinaftertc
-        skipline = true
-        call @start_tool
-        if bCoolExist
-            skipline = true
-            call @usr_coolant
+    ; Safe order: G43 alone, system safe Z, XY, workpiece safe Z, then spindle.
+    call @usr_heightcomp_on
+    call @usr_system_safe_z
+    xpos = nTcXnext
+    ypos = nTcYnext
+    change(zpos) = false
+    call @usr_rapid
+    zpos = nTcZnext
+    change(xpos) = false
+    change(ypos) = false
+    change(zpos) = true
+    call @usr_rapid
+    skipline = false
+    call @start_tool
+    if bCoolExist
+        if !bCoolAfterHeightComp
+            skipline = false
         endif
-        xpos = nTcXnext
-        ypos = nTcYnext
-        change(zpos) = false
-        call @usr_rapid
-        call @usr_heightcomp_on
-    else
-        xpos = nTcXnext
-        ypos = nTcYnext
-        change(zpos) = false
-        call @usr_rapid
-        skipline = false
-        call @start_tool
-        call @usr_heightcomp_on
-        if bCoolExist
-            if !bCoolAfterHeightComp
-                skipline = false
-            endif
-            call @usr_coolant
-            skipline = true          ;!@#$%AC Incase no coolant output, need to override 'skipline = false' 3 lines above
-        endif        
+        call @usr_coolant
+        skipline = true
     endif
 endp
 
@@ -825,8 +829,13 @@ endp
     endif
 endp
 
+@usr_system_safe_z
+    ; Machine coordinate Z-10. XY travel and tool change stay at this height.
+    {nb, 'G0 G53 Z-10.000 '}
+endp
+
 @usr_heightcomp_on
-    ; Handle line to turn on Height Compensation (Typically after tool change)
+    ; Turn on tool length only. Do not put Z on this line.
     iHeightcomp = nHeightCompcode
     if bHeightComp or bHeightCompOffset
         {nb}
@@ -836,17 +845,7 @@ endp
         if bHeightCompOffset
             {cHoffset,tool_number' '}
         endif
-        if bHeightCompZsameLine
-            skipline = false
-        endif
-    else
-        {nb}
-        skipline = false
     endif
-    zpos = nTcZnext
-    change(xpos) = false
-    change(ypos) = false
-    call @rapid_move
 endp
 
 @usr_heightcomp_off
@@ -1239,6 +1238,7 @@ endp
     iSpindleDir = 5
     {nb}
     call @usr_spindle_mcode_output
+    call @usr_system_safe_z
     if sHomestrstpsame ne ''
         sHomestr = sHomestrstpsame
         call @usr_prep_home_axis
@@ -1248,13 +1248,18 @@ endp
     call @usr_message
     {nb}
     call @usr_abs_inc_output
-    call @m_feed_spin
-    call @usr_spindle_mcode_output
+    call @usr_heightcomp_on
+    call @usr_system_safe_z
     change(xpos) = true
     change(ypos) = true
     change(zpos) = false
     call @rapid_move
-    call @usr_heightcomp_on
+    change(xpos) = false
+    change(ypos) = false
+    change(zpos) = true
+    call @rapid_move
+    call @m_feed_spin
+    call @usr_spindle_mcode_output
 endp
 
 @usr_StopM00_difftool
@@ -1273,6 +1278,7 @@ endp
     iSpindleDir = 5
     {nb}
     call @usr_spindle_mcode_output
+    call @usr_system_safe_z
     if sHomestrstpdiff ne ''
         sHomestr = sHomestrstpdiff
         call @usr_prep_home_axis
