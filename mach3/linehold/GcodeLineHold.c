@@ -12,6 +12,8 @@ static volatile LONG g_seen_wait = 0;
 static volatile DWORD g_wait_cleared_at = 0;
 static volatile DWORD g_script_idle_at = 0;
 static HANDLE g_thread = NULL;
+static HINSTANCE g_inst = NULL;
+static LONG g_pinned = 0;
 
 static int mach3_ok(void)
 {
@@ -109,8 +111,27 @@ static DWORD WINAPI worker(LPVOID unused)
     return 0;
 }
 
+/* Mach3 unloads a macro DLL when the script returns. The hold thread must
+   outlive M6Start, so pin this module before the thread starts. */
+static int pin_module(void)
+{
+    char path[MAX_PATH];
+    if (g_pinned)
+        return 1;
+    if (!g_inst)
+        return 0;
+    if (!GetModuleFileNameA(g_inst, path, MAX_PATH))
+        return 0;
+    if (!LoadLibraryA(path))
+        return 0;
+    g_pinned = 1;
+    return 1;
+}
+
 static void ensure_thread(void)
 {
+    if (!pin_module())
+        return;
     if (!g_thread)
         g_thread = CreateThread(NULL, 0, worker, NULL, 0, NULL);
 }
@@ -151,7 +172,9 @@ __declspec(dllexport) LONG __stdcall ReleaseGcodeLine(void)
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
     (void)reserved;
-    if (reason == DLL_PROCESS_ATTACH)
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_inst = inst;
         DisableThreadLibraryCalls(inst);
+    }
     return TRUE;
 }
