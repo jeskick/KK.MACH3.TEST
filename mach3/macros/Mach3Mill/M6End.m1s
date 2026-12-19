@@ -5,17 +5,21 @@ SlowFeed = 60
 SetterX = GetUserDRO(1002)
 SetterY = GetUserDRO(1003)
 Dim RefLine
-ChDir "C:\Mach3"
+RefLine = ""
 If SetterX = 0 And SetterY = 0 Then
 MsgBox "请先在界面填好 X、Y。Z 不用填。"
 Code "M30"
-ElseIf Dir("ToolSetterRef.txt") = "" Then
+Else
+On Error Resume Next
+Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
+If Err.Number <> 0 Then
+On Error GoTo 0
 MsgBox "还没有固定对刀基准。基准刀在工件上浮动对刀之后，再执行一次 M105。"
 Code "M30"
 Else
-Open "C:\Mach3\ToolSetterRef.txt" For Input As #1
 Line Input #1, RefLine
 Close #1
+On Error GoTo 0
 RefZ = Val(RefLine)
 FeedCurrent = GetOemDRO(818)
 Code "G49"
@@ -80,6 +84,7 @@ ToolLength = HitMachineZ - RefZ
 Call SetOemDro(42, ToolLength)
 Call SetToolParam(GetSelectedTool(), 2, ToolLength)
 Code "G43 H" & GetSelectedTool()
+End If
 End If
 End If
 End If
