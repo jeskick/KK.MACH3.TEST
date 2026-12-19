@@ -17,7 +17,9 @@ Call SetOemDro(42, 0)
 StartZ = GetOemDro(802)
 Code "G91"
 Code "G31 Z-20 F60"
+Sleep 100
 While IsMoving()
+Sleep 50
 Wend
 Code "G90"
 Code "F" & FeedCurrent
@@ -26,12 +28,18 @@ If Travel < 0.05 Then
 Message "主轴没有下移，工件 Z 没有改。先按 Reset。"
 ElseIf Travel > 19.5 Then
 Code "G0 Z" & StartZ
+Sleep 100
 While IsMoving()
+Sleep 50
 Wend
 Message "没有碰到浮动对刀块。把刀移到块上方 20 毫米以内再试。"
 Else
 Call SetDro(2, Plate)
 Code "G0 Z" & (Plate + 10)
+Sleep 100
+While IsMoving()
+Sleep 50
+Wend
 Call SetUserDRO(1100, 1)
 End If
 End If

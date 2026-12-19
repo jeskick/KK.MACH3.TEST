@@ -26,11 +26,15 @@ SafeZ = CurrentZ
 End If
 If CurrentZ < SafeZ Then
 Code "G00 G53 Z" & SafeZ
+Sleep 100
 While IsMoving()
+Sleep 50
 Wend
 End If
 Code "G00 G53 X" & SetterX & " Y" & SetterY
+Sleep 100
 While IsMoving()
+Sleep 50
 Wend
 StartZ = GetOemDro(85)
 Drop = StartZ - ZBottom - 0.5
@@ -43,14 +47,18 @@ End If
 Else
 Code "G91"
 Code "G31 Z-" & Format(Drop, "0.00") & " F" & FastFeed
+Sleep 100
 While IsMoving()
+Sleep 50
 Wend
 Code "G90"
 Travel = Abs(GetOemDro(85) - StartZ)
 If Travel > Drop - 0.5 Then
 Code "F" & FeedCurrent
 Code "G00 G53 Z" & SafeZ
+Sleep 100
 While IsMoving()
+Sleep 50
 Wend
 If StopProgram = 1 Then
 Message "没有碰到固定对刀块，程序已停止。"
@@ -61,17 +69,23 @@ End If
 Else
 Code "G91"
 Code "G00 Z3"
+Sleep 100
 While IsMoving()
+Sleep 50
 Wend
 RetractZ = GetOemDro(85)
 Code "G31 Z-6 F" & SlowFeed
+Sleep 100
 While IsMoving()
+Sleep 50
 Wend
 Code "G90"
 Code "F" & FeedCurrent
 SlowTravel = Abs(GetOemDro(85) - RetractZ)
 Code "G00 G53 Z" & SafeZ
+Sleep 100
 While IsMoving()
+Sleep 50
 Wend
 If SlowTravel > 5.5 Then
 If StopProgram = 1 Then
