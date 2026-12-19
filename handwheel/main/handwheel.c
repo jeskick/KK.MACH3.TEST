@@ -505,6 +505,7 @@ static void read_controls(void)
 }
 
 static volatile uint8_t tx_busy;
+static uint32_t tx_started_ms;
 static uint32_t last_ctrl_ms;
 static volatile uint8_t sent_axis, sent_step, sent_btn, sent_estop;
 static volatile int16_t sent_wheel;
@@ -531,6 +532,10 @@ static void link_tx_done(const uint8_t *mac, esp_now_send_status_t status)
 
 static void link_send_controls(void)
 {
+    /* 发送完成回调丢了的话，tx_busy 会一直占着，后面的停和反向都发不出去。 */
+    if (tx_busy && (uint32_t)(now_ms() - tx_started_ms) > 80) {
+        tx_busy = 0;
+    }
     if (!link_ready || tx_busy) {
         return;
     }
@@ -577,6 +582,7 @@ static void link_send_controls(void)
     tx_estop = estop;
     tx_wheel = detents;
     tx_busy = 1;
+    tx_started_ms = now;
     if (esp_now_send(mac, pkt, sizeof(pkt)) != ESP_OK) {
         tx_busy = 0;
         return;
