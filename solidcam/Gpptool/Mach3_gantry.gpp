@@ -749,17 +749,12 @@ endp
             endif
         endw
     endif
-    ; Safe order: G43 alone, system safe Z, XY, workpiece safe Z, then spindle.
+    ; Safe order: G43 alone, system safe Z, XY, spindle, then workpiece safe Z.
     call @usr_heightcomp_on
     call @usr_system_safe_z
     xpos = nTcXnext
     ypos = nTcYnext
     change(zpos) = false
-    call @usr_rapid
-    zpos = nTcZnext
-    change(xpos) = false
-    change(ypos) = false
-    change(zpos) = true
     call @usr_rapid
     skipline = false
     call @start_tool
@@ -770,6 +765,11 @@ endp
         call @usr_coolant
         skipline = true
     endif
+    zpos = nTcZnext
+    change(xpos) = false
+    change(ypos) = false
+    change(zpos) = true
+    call @usr_rapid
 endp
 
 @usr_ct_init_gmstates
@@ -1254,12 +1254,12 @@ endp
     change(ypos) = true
     change(zpos) = false
     call @rapid_move
+    call @m_feed_spin
+    call @usr_spindle_mcode_output
     change(xpos) = false
     change(ypos) = false
     change(zpos) = true
     call @rapid_move
-    call @m_feed_spin
-    call @usr_spindle_mcode_output
 endp
 
 @usr_StopM00_difftool
