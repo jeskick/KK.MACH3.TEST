@@ -1,5 +1,5 @@
 ' 浮动对刀块放在工件上。对刀块高度默认 19.4，可在界面上改。
-' 碰到后把工件 Z 设成这个厚度，再向上抬离对刀块，然后询问是否去固定对刀块记基准。
+' 碰到后把工件 Z 设成这个厚度，再询问是否去固定对刀块记基准。
 Plate = GetUserDRO(1001)
 If Plate < 0 Then
 MsgBox "对刀块高度不能是负数。"
@@ -14,35 +14,20 @@ Call SetOemDro(42, 0)
 StartZ = GetOemDro(802)
 Code "G91"
 Code "G31 Z-20 F60"
-Sleep 100
 While IsMoving()
-Sleep 50
 Wend
+Code "G90"
+Code "F" & FeedCurrent
 Travel = Abs(GetOemDro(802) - StartZ)
 If Travel > 19.5 Then
-Code "G90"
-Code "F" & FeedCurrent
 MsgBox "没有碰到浮动对刀块。把刀移到块上方 20 毫米以内再试。"
 Code "G0 Z" & StartZ
-Sleep 100
-While IsMoving()
-Sleep 50
-Wend
 Else
 Call SetDro(2, Plate)
-Code "G91"
-Code "G0 Z10"
-Sleep 100
-While IsMoving()
-Sleep 50
-Wend
-Code "G90"
-Code "F" & FeedCurrent
+Code "G0 Z" & (Plate + 10)
 Answer = MsgBox("工件 Z 已设置。拿走浮动对刀块后点确定，去固定对刀块记基准。", 1)
 If Answer = 1 Then
-If RunScript("macros\Mach3Mill\M105") < 0 Then
-MsgBox "没有找到固定对刀宏。"
-End If
+Code "M105"
 End If
 End If
 End If
