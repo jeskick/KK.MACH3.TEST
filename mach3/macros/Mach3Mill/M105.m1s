@@ -70,7 +70,7 @@ HitMachineZ = GetVar(2002) + GetOemDro(32)
 Open "C:\Mach3\ToolSetterRef.txt" For Output As #1
 Print #1, HitMachineZ
 Close #1
-MsgBox "固定对刀基准已保存：" & HitMachineZ
+Message "固定对刀基准已保存：" & HitMachineZ
 End If
 End If
 End If
